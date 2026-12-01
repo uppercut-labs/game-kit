@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "uppercut-ps2-disc-logo"
+version = "1.0.0"
+description = "Read, check and write the PlayStation 2 boot logo that a licensed PS2 disc stores, encrypted with its serial's key, in sectors 0-11."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "Uppercut Labs", email = "packages@uppercut-labs.com" }]
+keywords = ["ps2", "playstation-2", "disc-image", "boot-logo", "iso9660"]
+dependencies = ["uppercut-iso9660>=1.0.0"]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Games/Entertainment",
+  "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pycdlib>=1.14"]
+
+[project.scripts]
+ps2-disc-logo = "uppercut_ps2_disc_logo.__main__:main"
+
+[project.urls]
+Source = "https://github.com/uppercut-labs/game-kit/tree/main/packages/uppercut-ps2-disc-logo"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/uppercut_ps2_disc_logo"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
