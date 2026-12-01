@@ -34,6 +34,9 @@ ps2-disc-logo = "uppercut_ps2_disc_logo.__main__:main"
 [project.urls]
 Source = "https://github.com/uppercut-labs/game-kit/tree/main/packages/uppercut-ps2-disc-logo"
 
+[tool.uv.sources]
+uppercut-iso9660 = { workspace = true }
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/uppercut_ps2_disc_logo"]
 
