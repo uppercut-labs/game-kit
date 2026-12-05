@@ -35,6 +35,7 @@
  * A guest address of 0x8c000100 with an address mask of 0x00ffffff reaches the tick, as on a console that mirrors RAM.
  */
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 

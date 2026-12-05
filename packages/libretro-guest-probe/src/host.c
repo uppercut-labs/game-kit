@@ -833,8 +833,7 @@ int lgp_run(const LgpConfig *config, LgpResult *result)
         H.context_live = 0;
         if (H.hw.context_destroy) {
             H.hw.context_destroy();
-            fprintf(H.log, "HW_CONTEXT destroyed
-");
+            fprintf(H.log, "HW_CONTEXT destroyed\n");
         }
     }
     api.unload_game();
