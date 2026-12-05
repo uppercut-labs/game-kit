@@ -104,6 +104,7 @@ static struct {
     struct retro_hw_render_callback hw;
     int hw_requested;
     int gl_open;
+    int context_live; /* the core was told its context is ready (context_reset), so it is owed context_destroy */
     unsigned pixel_format;
     struct retro_system_av_info av;
     int have_av;
@@ -725,6 +726,7 @@ int lgp_run(const LgpConfig *config, LgpResult *result)
         } else {
             fprintf(H.log, "HW_CONTEXT framebuffer=window (no framebuffer object)\n");
         }
+        H.context_live = 1;
         if (H.hw.context_reset) {
             H.hw.context_reset();
         }
@@ -821,6 +823,20 @@ int lgp_run(const LgpConfig *config, LgpResult *result)
         code = LGP_EXPECT_FAILED;
     }
 
+    /*
+     * A hardware-render core frees what it made in its context (textures, framebuffers, shaders) in context_destroy,
+     * which a frontend calls while the context is still current and before it unloads the game, as RetroArch does.
+     * Without it Flycast never shuts its renderer down, and its library's static destructors later free what is left
+     * in an order that touches freed memory: on Windows the process ends with STATUS_HEAP_CORRUPTION at unload.
+     */
+    if (H.context_live) {
+        H.context_live = 0;
+        if (H.hw.context_destroy) {
+            H.hw.context_destroy();
+            fprintf(H.log, "HW_CONTEXT destroyed
+");
+        }
+    }
     api.unload_game();
 unload_core:
     api.deinit();

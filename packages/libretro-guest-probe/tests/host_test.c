@@ -6,6 +6,11 @@
  * No real emulator, no GPU, no game: see the README for what this does not
  * cover.
  *
+ * Built a second time against tests/gl_fake.c, which grants an OpenGL context without a display (lgp-host-context-test,
+ * with LGP_TEST_GL_FAKE), it also checks the context's life: context_reset once the game is loaded, then context_destroy
+ * while the context is still current and before retro_unload_game and retro_deinit, and neither when the core never had
+ * a context or its game did not load.
+ *
  *   host_test <fake core library> <scratch dir>
  */
 #include <errno.h>
@@ -193,11 +198,13 @@ static void test_hardware_render_is_refused_without_a_display(void)
 
     SETENV("LGP_FAKE_HW", "1");
     SETENV("SDL_VIDEODRIVER", "dummy"); /* a video driver with no OpenGL: the context cannot be made */
+    SETENV("LGP_FAKE_GL_REFUSE", "1");   /* and the fake context (tests/gl_fake.c) refuses too */
     code = setup_from(&s, log, 8, extra);
     CHECK(code == LGP_OK, "parse");
     code = lgp_run(&s.config, &r);
     UNSETENV("LGP_FAKE_HW");
     UNSETENV("SDL_VIDEODRIVER");
+    UNSETENV("LGP_FAKE_GL_REFUSE");
     CHECK(r.hw_render_requested, "the core asked for a hardware context");
     CHECK(code == LGP_OK && r.expectations_met, "the core was told no, and noticed (%d)", code);
     CHECK(log_has(log, "HW_CONTEXT requested=") && log_has(log, "HW_CONTEXT refused"), "the refusal is logged");
@@ -587,6 +594,93 @@ static void test_core_that_cannot_load(void)
     fclose(log);
 }
 
+#ifdef LGP_TEST_GL_FAKE
+/* Runs the fake core with a hardware-render request and returns what it recorded of its life, "" when nothing. */
+static const char *context_run(const char *events, int *code, LgpResult *r, FILE *log)
+{
+    static char got[256];
+    LgpSetup s;
+    char *extra[] = {"--tick", "0x100", "--max-frames", "12"};
+    FILE *f;
+    size_t n = 0;
+
+    remove(events);
+    SETENV("LGP_FAKE_EVENTS", events);
+    SETENV("LGP_FAKE_HW", "1");
+    CHECK(setup_from(&s, log, 4, extra) == LGP_OK, "parse");
+    *code = lgp_run(&s.config, r);
+    UNSETENV("LGP_FAKE_HW");
+    UNSETENV("LGP_FAKE_EVENTS");
+    lgp_setup_free(&s);
+    f = fopen(events, "rb");
+    if (f) {
+        n = fread(got, 1, sizeof(got) - 1, f);
+        fclose(f);
+    }
+    got[n] = '\0';
+    return got;
+}
+
+static void test_context_is_destroyed_before_the_game_is_unloaded(void)
+{
+    LgpResult r;
+    FILE *log = tmp();
+    int code;
+    const char *got = context_run(path_of("events-destroy.txt"), &code, &r, log);
+    CHECK(code == LGP_OK && r.hw_render_requested && r.hw_context && r.frames_run == 12,
+          "the core ran with its context (%d, hw %d, frames %u)", code, r.hw_context, r.frames_run);
+    CHECK(strcmp(got, "hw reset destroy unload deinit ") == 0,
+          "context_destroy comes after the run, with the context current, before unload and deinit: '%s'", got);
+    CHECK(log_has(log, "HW_CONTEXT destroyed"), "and it is logged");
+    fclose(log);
+}
+
+static void test_context_destroy_is_optional(void)
+{
+    LgpResult r;
+    FILE *log = tmp();
+    int code;
+    const char *got;
+    SETENV("LGP_FAKE_NO_DESTROY", "1");
+    got = context_run(path_of("events-no-destroy.txt"), &code, &r, log);
+    UNSETENV("LGP_FAKE_NO_DESTROY");
+    CHECK(code == LGP_OK && r.hw_context, "a core with no context_destroy runs (%d)", code);
+    CHECK(strcmp(got, "hw reset unload deinit ") == 0, "and is unloaded as before: '%s'", got);
+    CHECK(!log_has(log, "HW_CONTEXT destroyed"), "with no destroyed line");
+    fclose(log);
+}
+
+static void test_no_context_destroy_without_a_context(void)
+{
+    LgpResult r;
+    FILE *log = tmp();
+    int code;
+    const char *got;
+    SETENV("LGP_FAKE_GL_REFUSE", "1");
+    got = context_run(path_of("events-refused.txt"), &code, &r, log);
+    UNSETENV("LGP_FAKE_GL_REFUSE");
+    CHECK(code == LGP_OK && r.hw_render_requested && !r.hw_context, "the context was refused (%d)", code);
+    CHECK(strcmp(got, "unload deinit ") == 0, "so the core hears neither reset nor destroy: '%s'", got);
+    CHECK(!log_has(log, "HW_CONTEXT destroyed"), "with no destroyed line");
+    fclose(log);
+}
+
+static void test_no_context_destroy_when_the_game_did_not_load(void)
+{
+    LgpResult r;
+    FILE *log = tmp();
+    int code;
+    const char *got;
+    SETENV("LGP_FAKE_LOAD_FAIL", "1");
+    got = context_run(path_of("events-load-failed.txt"), &code, &r, log);
+    UNSETENV("LGP_FAKE_LOAD_FAIL");
+    CHECK(code == LGP_ERR_LOAD, "the game did not load (%d)", code);
+    CHECK(strcmp(got, "hw deinit ") == 0, "the context was granted but never reset, so never destroyed: '%s'", got);
+    fclose(log);
+}
+
+#endif
+
 int main(int argc, char **argv)
 {
     if (argc != 3) {
@@ -598,6 +692,10 @@ int main(int argc, char **argv)
     UNSETENV("LGP_FAKE_HW");
     UNSETENV("LGP_FAKE_PACE");
     UNSETENV("LGP_FAKE_PORTS");
+    UNSETENV("LGP_FAKE_EVENTS");
+    UNSETENV("LGP_FAKE_NO_DESTROY");
+    UNSETENV("LGP_FAKE_LOAD_FAIL");
+    UNSETENV("LGP_FAKE_GL_REFUSE");
     test_scripted_run();
     test_expectation_failure_and_frame_bound();
     test_no_probe_and_host_frames();
@@ -610,6 +708,12 @@ int main(int argc, char **argv)
     test_hook_is_handed_the_replay();
     test_every_declared_port_is_set();
     test_core_that_cannot_load();
+#ifdef LGP_TEST_GL_FAKE
+    test_context_is_destroyed_before_the_game_is_unloaded();
+    test_context_destroy_is_optional();
+    test_no_context_destroy_without_a_context();
+    test_no_context_destroy_when_the_game_did_not_load();
+#endif
     printf("host_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

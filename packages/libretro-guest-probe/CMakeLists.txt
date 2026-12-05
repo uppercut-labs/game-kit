@@ -146,6 +146,31 @@ if(LGP_ENABLE_ANY_TESTS)
   add_test(NAME lgp-host-test COMMAND lgp-host-test "$<TARGET_FILE:lgp_fake_core>" "${CMAKE_CURRENT_BINARY_DIR}")
 endif()
 
+# the same host test against a stand-in for the OpenGL context (tests/gl_fake.c), which grants one without a display or
+# GPU, so the context's life (context_reset, then context_destroy before the game is unloaded) is checked everywhere.
+# Built only with the tests, so a project that includes this package does not build a second copy of the library.
+if(LGP_ENABLE_ANY_TESTS)
+  list(FILTER LGP_SOURCES EXCLUDE REGEX "src/gl_")
+  add_library(lgp_gl_fake STATIC ${LGP_SOURCES} tests/gl_fake.c)
+  target_include_directories(lgp_gl_fake PUBLIC include PRIVATE src "${LGP_LIBRETRO_INCLUDE_DIR}")
+  target_link_libraries(lgp_gl_fake PUBLIC padr)
+  set_target_properties(lgp_gl_fake PROPERTIES C_STANDARD 11)
+  if(NOT WIN32)
+    target_link_libraries(lgp_gl_fake PUBLIC ${CMAKE_DL_LIBS})
+  endif()
+  add_executable(lgp-host-context-test tests/host_test.c)
+  target_link_libraries(lgp-host-context-test PRIVATE lgp_gl_fake)
+  target_include_directories(lgp-host-context-test PRIVATE "${LGP_LIBRETRO_INCLUDE_DIR}")
+  target_compile_definitions(lgp-host-context-test PRIVATE LGP_TEST_GL_FAKE)
+  add_dependencies(lgp-host-context-test lgp_fake_core)
+  if(NOT MSVC)
+    target_compile_options(lgp_gl_fake PRIVATE -Wall -Wextra)
+    target_compile_options(lgp-host-context-test PRIVATE -Wall -Wextra)
+  endif()
+  add_test(NAME lgp-host-context-test
+           COMMAND lgp-host-context-test "$<TARGET_FILE:lgp_fake_core>" "${CMAKE_CURRENT_BINARY_DIR}")
+endif()
+
 # the closed-loop example: the frame hook reading a guest record and steering, with capture. The test drives the fake
 # core with it; the README shows it against a real core and game.
 add_executable(lgp-closed-loop examples/closed-loop/main.c)

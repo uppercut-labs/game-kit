@@ -16,7 +16,7 @@ libretro-guest-probe --map start=0x0008 --map b=0x4000 \
 
 The game and the core are the caller's. Nothing here ships a core, a BIOS or game data, and the tests use a fake core with no emulation.
 
-Version 1.2.0. Written in C (C11) with CMake. MIT licence. It depends on [`pad-replay`](../pad-replay) for the replay format.
+Version 1.2.1. Written in C (C11) with CMake. MIT licence. It depends on [`pad-replay`](../pad-replay) for the replay format.
 
 ## What it does
 
@@ -27,7 +27,7 @@ Version 1.2.0. Written in C (C11) with CMake. MIT licence. It depends on [`pad-r
 - **Not started yet.** While the guest's tick reads 0, or its memory is not there, the run skips those frames (sleeping `--delay-ms`, 1 by default, so a slow core is given time) and does not move the script on. This is the guard that stops a run from reading a guest struct before the guest has initialised it.
 - **Ports.** `--ports N` (1 to 8, default 1) plugs a joypad into each of the first N ports, and the run feeds them. Every other port the core declares (with `RETRO_ENVIRONMENT_SET_CONTROLLER_INFO`) is set to nothing (`RETRO_DEVICE_NONE`) once the game is loaded, so a run with one pad still tells the core about each of its ports. Some cores wait for that before acting on their ports: Flycast reads the options for the memory cards in a controller's slots (`*_device_port1_slot1=VMU`) only once all four of its ports are set, so before 1.2.0 a one-pad Dreamcast run had no VMU, and a run had to plug in four pads to get one.
 - **Bounds.** `--max-frames` (default 20000) bounds the host frames; `--frame-delay-ms` slows a run down if a core needs it.
-- **Hardware rendering.** A core that asks for an OpenGL context gets a hidden window, a core-profile context (`--gl 3.2` by default) and a framebuffer object to draw into, sized to the core's largest frame, with the depth and stencil buffers the core asked for. They are made with SDL3, or SDL2 when that is what the system has, and only when the core asks, so a software core runs on a machine with no display and no GPU. If no context can be made the core is told no and the log says why.
+- **Hardware rendering.** A core that asks for an OpenGL context gets a hidden window, a core-profile context (`--gl 3.2` by default) and a framebuffer object to draw into, sized to the core's largest frame, with the depth and stencil buffers the core asked for. They are made with SDL3, or SDL2 when that is what the system has, and only when the core asks, so a software core runs on a machine with no display and no GPU. If no context can be made the core is told no and the log says why. When the run ends, the core's `context_destroy` is called while the context is still current and before the game is unloaded, as RetroArch does, so the core frees what it made in the context (`HW_CONTEXT destroyed` in the log). Before 1.2.1 it was never called: Flycast then never shut its renderer down, its library's static destructors touched freed memory when it was unloaded, and on Windows the process ended with `STATUS_HEAP_CORRUPTION` (`0xC0000374`) after a complete run.
 - **Video and audio capture.** `--video FILE` writes every frame as raw RGB24, top row first, one frame per video callback (a repeated frame is written again, so the stream keeps the core's frame rate), and `--audio FILE` writes the core's samples as raw signed 16-bit little-endian stereo. Either can be a named pipe that FFmpeg reads. A hardware-rendered frame is read back from the framebuffer object. Capture starts once the guest is ready (the not-started guard below); `--capture-frames N` ends it after N frames, and `--video-size WxH` fixes the frame size, so a frame of another size is an error rather than a broken stream.
 - **Frame counts.** Every run counts `retro_run` calls, new frames presented, repeated frames (the core's dupes), runs with no frame at all, the guest's stalls and leaps (runs where its tick stood still or jumped, with `--tick`), the longest `retro_run`, and the audio sent and captured.
 - **The frame hook** (library only). After every `retro_run` a callback gets the guest's memory, the frame counts and the run's own numbers, and sets the next frame's buttons for each port, whether to capture, and whether to stop. See [Drive a game from its memory](#drive-a-game-from-its-memory).
@@ -45,7 +45,7 @@ This is a C library and tool, so it is not on a package index. A project takes i
 include(FetchContent)
 FetchContent_Declare(libretro_guest_probe
   GIT_REPOSITORY https://github.com/uppercut-labs/game-kit.git
-  GIT_TAG        libretro-guest-probe@1.2.0
+  GIT_TAG        libretro-guest-probe@1.2.1
   GIT_SHALLOW    TRUE
   SOURCE_SUBDIR  packages/libretro-guest-probe)
 FetchContent_MakeAvailable(libretro_guest_probe)
@@ -106,7 +106,7 @@ int code = lgp_run(&config, &result);
 | `lgp_args_parse`, `lgp_setup_free`, `lgp_usage` | The command line, as a library function. |
 | `lgp_run`, `lgp_config_defaults` | Loads the core and runs it, with the frame hook and capture when they are set. One run at a time per process: libretro's callbacks carry no user pointer, so the state is static. |
 
-Everything added in 1.1.0 is off unless it is set, and the fields are at the end of `LgpConfig` and `LgpResult`, so a 1.0.0 caller builds and runs as before. In 1.2.0 the ports a core declares past `ports` are set to `RETRO_DEVICE_NONE` rather than left unset, and `LgpResult` ends with `ports_declared` and `ports_set`.
+Everything added in 1.1.0 is off unless it is set, and the fields are at the end of `LgpConfig` and `LgpResult`, so a 1.0.0 caller builds and runs as before. In 1.2.0 the ports a core declares past `ports` are set to `RETRO_DEVICE_NONE` rather than left unset, and `LgpResult` ends with `ports_declared` and `ports_set`. 1.2.1 changes no interface: it calls a hardware-render core's `context_destroy` before unloading the game.
 
 ## Drive a game from its memory
 
@@ -202,7 +202,7 @@ Left to the caller, because they know a game: what the guest's memory means (the
 | `build-and-test.sh` | macOS, Linux | Bash or zsh |
 | `build-and-test.ps1` | Windows | PowerShell 5.1 or 7 |
 
-The tests need no display, no GPU and no libretro core. They cover the option table, the input bridge, the memory probe against a fake memory map, the RAM window, `nm` lookup, word reads, frame conversion, the command line, and the host end to end against a fake core (`tests/fake_core.c`, a few functions with no emulation) for scripted input, option answers, every port a core declares given a joypad or nothing, the not-started guard, the frame bound, a stop rule, expectations, recording, a hardware-render request refused where no display exists, the frame hook driving two ports from guest memory (with the analog trigger), the frame counts, the guest's stalls and leaps, capture of video and audio with its frame limit, a frame of the wrong size, and the closed-loop example.
+The tests need no display, no GPU and no libretro core. They cover the option table, the input bridge, the memory probe against a fake memory map, the RAM window, `nm` lookup, word reads, frame conversion, the command line, and the host end to end against a fake core (`tests/fake_core.c`, a few functions with no emulation) for scripted input, option answers, every port a core declares given a joypad or nothing, the not-started guard, the frame bound, a stop rule, expectations, recording, a hardware-render request refused where no display exists, the context's life against a stand-in context (`tests/gl_fake.c`, so no display is needed: `context_reset` after loading, `context_destroy` with the context still current before `retro_unload_game` and `retro_deinit`, and neither when the context was refused or the game did not load), the frame hook driving two ports from guest memory (with the analog trigger), the frame counts, the guest's stalls and leaps, capture of video and audio with its frame limit, a frame of the wrong size, and the closed-loop example.
 
 Tested at 1.2.0:
 
