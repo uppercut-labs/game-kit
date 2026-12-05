@@ -1,5 +1,7 @@
 # det-core
 
+> **Moved to Uppercut Engine.** This package now lives in Uppercut Engine, in `engine/include/uce/fixed.h`, `random.h`, `hash.h` and `types.h`, and takes the engine's version and licence. It is no longer developed here. Its release tags (det-core@1.0.0 and det-core@1.1.0) stay and still resolve, so existing pins keep working under the MIT licence; use them until the engine is released.
+
 The small numeric core that a deterministic game simulation stands on: exact-width types, saturating Q16.16
 fixed-point math, 32-bit FNV-1a hashing and a one-word xorshift32 random number generator. Every function is integer
 only, so the same inputs give the same outputs on every compiler, CPU and console. That is what lets a replay, a

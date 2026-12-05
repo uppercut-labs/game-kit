@@ -1,5 +1,7 @@
 # kos-naomi-cabinet
 
+> **Moved to Uppercut Engine.** This package now lives in Uppercut Engine, in `engine/modules/kos-naomi-cabinet` and `engine/include/uce/cabinet.h`, and takes the engine's version and licence. It is no longer developed here. Its release tags (kos-naomi-cabinet@1.0.0 and kos-naomi-cabinet@1.0.1) stay and still resolve, so existing pins keep working under the MIT licence; use them until the engine is released.
+
 What a game on a Sega NAOMI cabinet (built with KallistiOS) needs from the cabinet, written so that the logic runs and is
 tested without one:
 
