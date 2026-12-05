@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define LGP_VERSION "1.1.0"
+#define LGP_VERSION "1.2.0"
 #define LGP_MAX_PORTS 8u
 
 /* Exit codes of lgp_run() and of the command line. */
@@ -235,7 +235,9 @@ typedef struct LgpConfig {
     LgpProbe *probe;          /* NULL, or the memory probe */
     LgpButtonMap map[LGP_MAX_MAP];
     unsigned map_count;
-    unsigned ports;           /* ports fed, 1 to LGP_MAX_PORTS (default 1) */
+    unsigned ports;           /* ports fed, 1 to LGP_MAX_PORTS (default 1): each is plugged in as a joypad. Every other
+                                 port the core declares (RETRO_ENVIRONMENT_SET_CONTROLLER_INFO) is set to
+                                 RETRO_DEVICE_NONE, so the core hears about every port it has (1.2.0) */
     unsigned memory_id;       /* RETRO_MEMORY_* to probe (default 2, system RAM) */
     unsigned max_frames;      /* the bound on host frames (default 20000) */
     unsigned not_ready_delay_ms; /* sleep when the guest has not started, so a slow core is given time (default 1) */
@@ -269,6 +271,10 @@ typedef struct LgpResult {
     unsigned video_width, video_height; /* the size of the frames captured (0 when nothing was) */
     int capture_error;         /* a capture output could not be opened or written, or a frame changed size */
     int hw_context;            /* the core was given an OpenGL context */
+
+    /* added in 1.2.0 */
+    unsigned ports_declared;   /* the ports the core declared with RETRO_ENVIRONMENT_SET_CONTROLLER_INFO (0: none) */
+    unsigned ports_set;        /* the ports given a device after the game loaded: joypads, then RETRO_DEVICE_NONE */
 } LgpResult;
 
 void lgp_config_defaults(LgpConfig *config);

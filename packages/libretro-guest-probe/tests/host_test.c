@@ -2,7 +2,8 @@
  * query is answered, the guest's memory is probed through a masked address, the not-started guard skips frames, a stop
  * rule ends the run, the pads are recorded in the replay format, and a hardware-render request is refused cleanly where no
  * display exists. Then the frame hook drives two ports from guest memory, the video and audio are counted and captured,
- * and the guest's stalls and leaps are counted. No real emulator, no GPU, no game: see the README for what this does not
+ * and the guest's stalls and leaps are counted, and every port a core declares is given a device (a joypad or nothing).
+ * No real emulator, no GPU, no game: see the README for what this does not
  * cover.
  *
  *   host_test <fake core library> <scratch dir>
@@ -457,6 +458,106 @@ static void test_hook_is_handed_the_replay(void)
     lgp_setup_free(&s);
 }
 
+/* What the fake core recorded about its ports, read by a hook on the first frame. */
+static uint8_t port_devices[8];
+static uint32_t ports_all_set;
+
+static void read_ports(void *user, const LgpFrameInfo *info, LgpFrameControl *control)
+{
+    (void)user;
+    if (info->memory && info->memory_size >= 0x15c) {
+        memcpy(port_devices, info->memory + 0x140, sizeof(port_devices));
+        ports_all_set = rd32(info->memory, 0x158);
+    }
+    control->stop = 1;
+}
+
+/* Run the fake core declaring `declared` ports (0: none) with `ports` fed; the result and the log are the caller's. */
+static int run_ports(const char *declared, unsigned ports, LgpResult *r, FILE *log)
+{
+    LgpConfig c;
+    int code;
+    lgp_config_defaults(&c);
+    c.core_path = core_path;
+    c.system_dir = path_of("system");
+    c.log = log;
+    c.ports = ports;
+    c.max_frames = 5;
+    c.frame_hook = read_ports;
+    memset(port_devices, 0xee, sizeof(port_devices));
+    ports_all_set = 0xeeeeeeeeu;
+    if (declared) {
+        SETENV("LGP_FAKE_PORTS", declared);
+    }
+    code = lgp_run(&c, r);
+    if (declared) {
+        UNSETENV("LGP_FAKE_PORTS");
+    }
+    return code;
+}
+
+/* 0 for a port never set, else 1 + the device (RETRO_DEVICE_NONE 0, RETRO_DEVICE_JOYPAD 1), as the fake core keeps it */
+#define UNSET 0
+#define NONE (1 + RETRO_DEVICE_NONE)
+#define PAD (1 + RETRO_DEVICE_JOYPAD)
+
+static void test_every_declared_port_is_set(void)
+{
+    LgpResult r;
+    FILE *log = tmp();
+    int code;
+
+    /* one pad on a core with four ports: the other three are set to nothing, so the core acts on its ports */
+    code = run_ports("4", 1, &r, log);
+    CHECK(code == LGP_OK, "the four-port run (%d)", code);
+    CHECK(port_devices[0] == PAD && port_devices[1] == NONE && port_devices[2] == NONE && port_devices[3] == NONE &&
+              port_devices[4] == UNSET,
+          "a joypad in port 0 and nothing in ports 1 to 3 (%u %u %u %u %u)", port_devices[0], port_devices[1],
+          port_devices[2], port_devices[3], port_devices[4]);
+    CHECK(ports_all_set == 1, "the core saw every one of its ports set (%u)", ports_all_set);
+    CHECK(r.ports_declared == 4 && r.ports_set == 4, "declared %u, set %u", r.ports_declared, r.ports_set);
+    CHECK(log_has(log, "PORTS declared=4 joypad=1 none=3"), "the ports line");
+    fclose(log);
+
+    /* two pads on the same core */
+    log = tmp();
+    code = run_ports("4", 2, &r, log);
+    CHECK(code == LGP_OK && port_devices[0] == PAD && port_devices[1] == PAD && port_devices[2] == NONE &&
+              port_devices[3] == NONE && ports_all_set == 1,
+          "two joypads and two empty ports (%d: %u %u %u %u)", code, port_devices[0], port_devices[1], port_devices[2],
+          port_devices[3]);
+    CHECK(log_has(log, "PORTS declared=4 joypad=2 none=2"), "the ports line for two");
+    fclose(log);
+
+    /* a core that declares no ports: only the ports fed are set, as before 1.2.0 */
+    log = tmp();
+    code = run_ports(NULL, 1, &r, log);
+    CHECK(code == LGP_OK && port_devices[0] == PAD && port_devices[1] == UNSET && ports_all_set == 0,
+          "one joypad and nothing else touched (%d: %u %u, %u)", code, port_devices[0], port_devices[1], ports_all_set);
+    CHECK(r.ports_declared == 0 && r.ports_set == 1, "declared %u, set %u", r.ports_declared, r.ports_set);
+    CHECK(log_has(log, "PORTS declared=0 joypad=1 none=0"), "the ports line with none declared");
+    fclose(log);
+
+    /* more ports fed than the core declares: every port fed still gets its joypad */
+    log = tmp();
+    code = run_ports("2", 3, &r, log);
+    CHECK(code == LGP_OK && port_devices[0] == PAD && port_devices[1] == PAD && port_devices[2] == PAD &&
+              port_devices[3] == UNSET && ports_all_set == 1,
+          "three joypads on a two-port core (%d: %u %u %u %u)", code, port_devices[0], port_devices[1], port_devices[2],
+          port_devices[3]);
+    CHECK(r.ports_declared == 2 && r.ports_set == 3, "declared %u, set %u", r.ports_declared, r.ports_set);
+    fclose(log);
+
+    /* more ports declared than the probe can feed: the ones past LGP_MAX_PORTS are set to nothing too */
+    log = tmp();
+    code = run_ports("10", 1, &r, log);
+    CHECK(code == LGP_OK && ports_all_set == 1 && port_devices[7] == NONE && r.ports_declared == 10 && r.ports_set == 10,
+          "all ten ports set (%d: %u, port 7 %u, declared %u, set %u)", code, ports_all_set, port_devices[7],
+          r.ports_declared, r.ports_set);
+    CHECK(log_has(log, "PORTS declared=10 joypad=1 none=9"), "the ports line for ten");
+    fclose(log);
+}
+
 static void test_core_that_cannot_load(void)
 {
     LgpConfig c;
@@ -496,6 +597,7 @@ int main(int argc, char **argv)
     scratch = argv[2];
     UNSETENV("LGP_FAKE_HW");
     UNSETENV("LGP_FAKE_PACE");
+    UNSETENV("LGP_FAKE_PORTS");
     test_scripted_run();
     test_expectation_failure_and_frame_bound();
     test_no_probe_and_host_frames();
@@ -506,6 +608,7 @@ int main(int argc, char **argv)
     test_capture_from_the_command_line();
     test_capture_errors();
     test_hook_is_handed_the_replay();
+    test_every_declared_port_is_set();
     test_core_that_cannot_load();
     printf("host_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

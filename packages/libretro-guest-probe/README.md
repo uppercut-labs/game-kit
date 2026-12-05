@@ -16,7 +16,7 @@ libretro-guest-probe --map start=0x0008 --map b=0x4000 \
 
 The game and the core are the caller's. Nothing here ships a core, a BIOS or game data, and the tests use a fake core with no emulation.
 
-Version 1.1.0. Written in C (C11) with CMake. MIT licence. It depends on [`pad-replay`](../pad-replay) for the replay format.
+Version 1.2.0. Written in C (C11) with CMake. MIT licence. It depends on [`pad-replay`](../pad-replay) for the replay format.
 
 ## What it does
 
@@ -25,6 +25,7 @@ Version 1.1.0. Written in C (C11) with CMake. MIT licence. It depends on [`pad-r
 - **Core options.** `--option KEY=VALUE` answers a core's option query; `KEY` may use `*` (`'*serial*=enabled'`). The first matching entry wins and each answered key is logged once. A key nothing matches is left to the core's default.
 - **Guest memory.** The core's system RAM (or another memory block, `--memory-id`) is read by address. `--tick` names the guest's own frame counter, `--watch NAME=ADDR[:SIZE]` logs a value whenever it changes, `--expect NAME=VALUE` fails the run unless the value was seen, and `--stop NAME=VALUE[@TICK]` ends the run once it is. Addresses are the guest's own (a symbol address from the toolchain's `nm`); `--address-mask` turns one into an offset (`0x00ffffff` for a console that mirrors its RAM at several bases). Sizes are 1, 2 or 4 bytes, little endian, or big endian with `be` (`4be`).
 - **Not started yet.** While the guest's tick reads 0, or its memory is not there, the run skips those frames (sleeping `--delay-ms`, 1 by default, so a slow core is given time) and does not move the script on. This is the guard that stops a run from reading a guest struct before the guest has initialised it.
+- **Ports.** `--ports N` (1 to 8, default 1) plugs a joypad into each of the first N ports, and the run feeds them. Every other port the core declares (with `RETRO_ENVIRONMENT_SET_CONTROLLER_INFO`) is set to nothing (`RETRO_DEVICE_NONE`) once the game is loaded, so a run with one pad still tells the core about each of its ports. Some cores wait for that before acting on their ports: Flycast reads the options for the memory cards in a controller's slots (`*_device_port1_slot1=VMU`) only once all four of its ports are set, so before 1.2.0 a one-pad Dreamcast run had no VMU, and a run had to plug in four pads to get one.
 - **Bounds.** `--max-frames` (default 20000) bounds the host frames; `--frame-delay-ms` slows a run down if a core needs it.
 - **Hardware rendering.** A core that asks for an OpenGL context gets a hidden window, a core-profile context (`--gl 3.2` by default) and a framebuffer object to draw into, sized to the core's largest frame, with the depth and stencil buffers the core asked for. They are made with SDL3, or SDL2 when that is what the system has, and only when the core asks, so a software core runs on a machine with no display and no GPU. If no context can be made the core is told no and the log says why.
 - **Video and audio capture.** `--video FILE` writes every frame as raw RGB24, top row first, one frame per video callback (a repeated frame is written again, so the stream keeps the core's frame rate), and `--audio FILE` writes the core's samples as raw signed 16-bit little-endian stereo. Either can be a named pipe that FFmpeg reads. A hardware-rendered frame is read back from the framebuffer object. Capture starts once the guest is ready (the not-started guard below); `--capture-frames N` ends it after N frames, and `--video-size WxH` fixes the frame size, so a frame of another size is an error rather than a broken stream.
@@ -34,7 +35,7 @@ Version 1.1.0. Written in C (C11) with CMake. MIT licence. It depends on [`pad-r
 
 Exit codes: 0 ran and every `--expect` was seen, 1 an `--expect` was not seen, 2 usage, 3 the core would not load, 4 the game would not load, 5 the record file or a capture output could not be created or written, or a captured frame changed size.
 
-The log (standard error) has one line per event, for a script to read: `CORE name version`, `AV core fps=F sample_rate=R base=WxH max=WxH`, `OPTION key=value`, `HW_CONTEXT ...`, `WATCH name host_frame=N tick=T value=0x..`, `CAPTURE video_frames=N size=WxH audio_frames=N error=0|1`, `FRAMES runs=N presented=N repeated=N no_video=N guest_stalls=N guest_leaps=N max_run_us=N audio_frames=N`, `EXPECT name=0x.. PASS|FAIL`, `PROBE PASS|FAIL frames=N not_ready=N tick=T stopped=0|1`.
+The log (standard error) has one line per event, for a script to read: `CORE name version`, `AV core fps=F sample_rate=R base=WxH max=WxH`, `OPTION key=value`, `HW_CONTEXT ...`, `PORTS declared=N joypad=N none=N`, `WATCH name host_frame=N tick=T value=0x..`, `CAPTURE video_frames=N size=WxH audio_frames=N error=0|1`, `FRAMES runs=N presented=N repeated=N no_video=N guest_stalls=N guest_leaps=N max_run_us=N audio_frames=N`, `EXPECT name=0x.. PASS|FAIL`, `PROBE PASS|FAIL frames=N not_ready=N tick=T stopped=0|1`.
 
 ## Install
 
@@ -44,7 +45,7 @@ This is a C library and tool, so it is not on a package index. A project takes i
 include(FetchContent)
 FetchContent_Declare(libretro_guest_probe
   GIT_REPOSITORY https://github.com/uppercut-labs/game-kit.git
-  GIT_TAG        libretro-guest-probe@1.1.0
+  GIT_TAG        libretro-guest-probe@1.2.0
   GIT_SHALLOW    TRUE
   SOURCE_SUBDIR  packages/libretro-guest-probe)
 FetchContent_MakeAvailable(libretro_guest_probe)
@@ -105,7 +106,7 @@ int code = lgp_run(&config, &result);
 | `lgp_args_parse`, `lgp_setup_free`, `lgp_usage` | The command line, as a library function. |
 | `lgp_run`, `lgp_config_defaults` | Loads the core and runs it, with the frame hook and capture when they are set. One run at a time per process: libretro's callbacks carry no user pointer, so the state is static. |
 
-Everything added in 1.1.0 is off unless it is set, and the fields are at the end of `LgpConfig` and `LgpResult`, so a 1.0.0 caller builds and runs as before.
+Everything added in 1.1.0 is off unless it is set, and the fields are at the end of `LgpConfig` and `LgpResult`, so a 1.0.0 caller builds and runs as before. In 1.2.0 the ports a core declares past `ports` are set to `RETRO_DEVICE_NONE` rather than left unset, and `LgpResult` ends with `ports_declared` and `ports_set`.
 
 ## Drive a game from its memory
 
@@ -201,7 +202,16 @@ Left to the caller, because they know a game: what the guest's memory means (the
 | `build-and-test.sh` | macOS, Linux | Bash or zsh |
 | `build-and-test.ps1` | Windows | PowerShell 5.1 or 7 |
 
-The tests need no display, no GPU and no libretro core. They cover the option table, the input bridge, the memory probe against a fake memory map, the RAM window, `nm` lookup, word reads, frame conversion, the command line, and the host end to end against a fake core (`tests/fake_core.c`, a few functions with no emulation) for scripted input, option answers, the not-started guard, the frame bound, a stop rule, expectations, recording, a hardware-render request refused where no display exists, the frame hook driving two ports from guest memory (with the analog trigger), the frame counts, the guest's stalls and leaps, capture of video and audio with its frame limit, a frame of the wrong size, and the closed-loop example.
+The tests need no display, no GPU and no libretro core. They cover the option table, the input bridge, the memory probe against a fake memory map, the RAM window, `nm` lookup, word reads, frame conversion, the command line, and the host end to end against a fake core (`tests/fake_core.c`, a few functions with no emulation) for scripted input, option answers, every port a core declares given a joypad or nothing, the not-started guard, the frame bound, a stop rule, expectations, recording, a hardware-render request refused where no display exists, the frame hook driving two ports from guest memory (with the analog trigger), the frame counts, the guest's stalls and leaps, capture of video and audio with its frame limit, a frame of the wrong size, and the closed-loop example.
+
+Tested at 1.2.0:
+
+| System | Toolchain | Result |
+| --- | --- | --- |
+| macOS 27.2.1 (Apple M6) | Apple clang 21.0.0, CMake 4.5.1, Ninja, SDL3 3.4.20, `tools/check-c.sh` | pass, the host test at 79 checks |
+| Flycast libretro core (commit `3a5267a5e`) booting the Dreamcast BIOS with no game, macOS 27.2.1 (Apple M6) | the tool, `--ports 1` and `--ports 4`, with `*_device_port1_slot1=VMU` and `*_device_port1_slot2=VMU`, against 1.1.0 the same way | pass: with one pad, 1.2.0 logs `PORTS declared=4 joypad=1 none=3`, the core reads both slot options and makes `vmu_save_A1.bin` and `vmu_save_A2.bin`, and no card for ports B to D; 1.1.0 with one pad never read the slot options and made no card |
+| Linux arm64 (Debian trixie, in a container, no GPU) | gcc 14.2.0, CMake 3.31.6, SDL3 3.2.10, `build-and-test.sh`; again with `-DLGP_SDL=SDL2` (SDL2 2.32.4), with `-DLGP_REQUIRE_SDL=OFF`, and under AddressSanitizer and UBSan | pass |
+| Windows 11 Pro (10.0.26300) | MSYS2 UCRT64 clang 22.1.8, CMake 4.4.3, Ninja, SDL3 3.4.16, `build-and-test.ps1` in PowerShell 7 | pass, the host test at 79 checks |
 
 Tested at 1.1.0:
 

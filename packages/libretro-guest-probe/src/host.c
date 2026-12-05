@@ -18,6 +18,9 @@
 #include "libretro.h"
 #include "lgp/lgp.h"
 
+/* The most ports a core's controller info is read for (libretro gives no limit; this bounds a list with no end). */
+#define LGP_PORTS_DECLARED_MAX 64u
+
 /* ---- the shared library and the clock --------------------------------------------------------------------------- */
 
 #ifdef _WIN32
@@ -108,6 +111,7 @@ static struct {
     LgpRunStats run;
     unsigned video_calls; /* in this run */
     uint16_t joypad[LGP_MAX_PORTS]; /* the hook's buttons, libretro joypad bits */
+    unsigned ports_declared; /* from RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, 0 when the core gave none */
     Capture cap;
 } H;
 
@@ -179,7 +183,6 @@ static bool env_cb(unsigned cmd, void *data)
         return true;
     case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
     case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
-    case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
     case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:
     case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
     case RETRO_ENVIRONMENT_SET_CORE_OPTIONS:
@@ -190,6 +193,16 @@ static bool env_cb(unsigned cmd, void *data)
     case RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL:
     case RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS:
         return true;
+    case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO: {
+        /* the ports the core has: an array ended by { NULL, 0 } */
+        const struct retro_controller_info *ports = (const struct retro_controller_info *)data;
+        unsigned count = 0;
+        while (ports && count < LGP_PORTS_DECLARED_MAX && (ports[count].types || ports[count].num_types)) {
+            ++count;
+        }
+        H.ports_declared = count;
+        return true;
+    }
     case RETRO_ENVIRONMENT_GET_VARIABLE: {
         struct retro_variable *v = (struct retro_variable *)data;
         int first = 0;
@@ -472,6 +485,20 @@ static int load_api(void *lib, CoreApi *api)
     return 1;
 }
 
+/* Give every port a device once the game is loaded: a joypad in each port fed, and RETRO_DEVICE_NONE in every other
+ * port the core declared. A core may wait for all its ports before it acts on them (Flycast attaches the memory cards
+ * in a controller's slots only then), so the ports with nothing in them are set too, not left unset. */
+static void set_ports(const CoreApi *api, unsigned ports, LgpResult *result)
+{
+    unsigned port, count = H.ports_declared > ports ? H.ports_declared : ports;
+    for (port = 0; port < count; ++port) {
+        api->set_controller_port_device(port, port < ports ? RETRO_DEVICE_JOYPAD : RETRO_DEVICE_NONE);
+    }
+    result->ports_declared = H.ports_declared;
+    result->ports_set = count;
+    fprintf(H.log, "PORTS declared=%u joypad=%u none=%u\n", H.ports_declared, ports, count - ports);
+}
+
 static uint8_t *read_file(const char *path, size_t *size)
 {
     FILE *f = fopen(path, "rb");
@@ -682,9 +709,7 @@ int lgp_run(const LgpConfig *config, LgpResult *result)
         code = LGP_ERR_LOAD;
         goto unload_core;
     }
-    for (port = 0; port < ports; ++port) {
-        api.set_controller_port_device(port, RETRO_DEVICE_JOYPAD);
-    }
+    set_ports(&api, ports, result);
     if (api.get_system_av_info) {
         memset(&H.av, 0, sizeof(H.av));
         api.get_system_av_info(&H.av);

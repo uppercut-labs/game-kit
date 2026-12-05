@@ -11,6 +11,8 @@
  *   0x140+n u8  1 + the device number set on port n
  *   0x150  u32  the joypad mask port 1 read this frame
  *   0x154  u32  port 0's analog R2 trigger as read (RETRO_DEVICE_INDEX_ANALOG_BUTTON), plus 0x8000
+ *   0x158  u32  1 once every port the core declared has been given a device (as Flycast waits for before it attaches
+ *               the memory cards in a controller's slots)
  *   0x200  a record of 32-bit words for the closed-loop example: [0] 7 once the tick runs, [1] the screen (0 a menu,
  *          1 in play, reached by pressing Start and then B), [2] the player's x as a float (right adds 0.25 and left
  *          takes 0.25 each frame in play, within -4 to 4), [3] frames in play
@@ -20,6 +22,9 @@
  * in green and x * 8 in blue; then a batch of 8 stereo frames (left r, right -r), and one more single frame (1, 2) when
  * r is even. The AV info says 60 fps, 32000 Hz, 8x4. With LGP_FAKE_PACE set, the tick stands still on runs 20 and 21
  * and jumps by 3 on run 30.
+ *
+ * With LGP_FAKE_PORTS set to N (1 to 10), the core declares N ports with RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, each
+ * offering a joypad; without it, none.
  *
  * A guest address of 0x8c000100 with an address mask of 0x00ffffff reaches the tick, as on a console that mirrors RAM.
  */
@@ -40,6 +45,17 @@ static retro_audio_sample_batch_t batch_cb;
 static uint8_t ram[0x1000];
 static unsigned runs, tick, pace, menu_step;
 static float player_x;
+static unsigned ports_declared;
+static unsigned char port_set[10];
+
+static const struct retro_controller_description fake_devices[] = {
+    {"Joypad", RETRO_DEVICE_JOYPAD},
+};
+static const struct retro_controller_info fake_ports[11] = {
+    {fake_devices, 1}, {fake_devices, 1}, {fake_devices, 1}, {fake_devices, 1}, {fake_devices, 1},
+    {fake_devices, 1}, {fake_devices, 1}, {fake_devices, 1}, {fake_devices, 1}, {fake_devices, 1},
+    {NULL, 0},
+};
 
 static void put32(unsigned at, uint32_t v)
 {
@@ -55,7 +71,25 @@ static uint32_t get32(unsigned at)
 }
 
 unsigned retro_api_version(void) { return RETRO_API_VERSION; }
-void retro_set_environment(retro_environment_t cb) { env = cb; }
+void retro_set_environment(retro_environment_t cb)
+{
+    const char *n = getenv("LGP_FAKE_PORTS");
+    env = cb;
+    ports_declared = 0;
+    memset(port_set, 0, sizeof(port_set));
+    if (n && *n) {
+        ports_declared = (unsigned)atoi(n);
+        ports_declared = ports_declared > 10u ? 10u : ports_declared;
+        /* the list ends at entry N: a copy with the terminator moved up */
+        {
+            static struct retro_controller_info declared[11];
+            memcpy(declared, fake_ports, sizeof(declared));
+            declared[ports_declared].types = NULL;
+            declared[ports_declared].num_types = 0;
+            env(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, declared);
+        }
+    }
+}
 void retro_set_video_refresh(retro_video_refresh_t cb) { video_cb = cb; }
 void retro_set_audio_sample(retro_audio_sample_t cb) { sample_cb = cb; }
 void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { batch_cb = cb; }
@@ -135,8 +169,18 @@ void retro_unload_game(void) {}
 
 void retro_set_controller_port_device(unsigned port, unsigned device)
 {
+    unsigned i, all = ports_declared > 0;
     if (port < 8) {
         ram[0x140 + port] = (uint8_t)(1 + device);
+    }
+    if (port < 10) {
+        port_set[port] = 1;
+    }
+    for (i = 0; i < ports_declared; ++i) {
+        all = all && port_set[i];
+    }
+    if (all) {
+        put32(0x158, 1);
     }
 }
 
