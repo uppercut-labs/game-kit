@@ -1,5 +1,7 @@
 # bitmap-font
 
+> **Moved to Uppercut Engine.** This package now lives in Uppercut Engine, in `engine/include/uce/bitmap_font.h`, and takes the engine's version and licence. It is no longer developed here. Its release tags (bitmap-font@1.0.0 and bitmap-font@1.1.0) stay and still resolve, so existing pins keep working under the MIT licence; use them until the engine is released.
+
 Small bitmap fonts as tables, with a callback to draw them. Three fonts (5x7, 8x8 and 3x5) are written once, in `data/bitmap-fonts.txt`; a generator turns that file into the C header the library compiles, into a standalone C array a project can vendor, and into the Python table that `uppercut-pixel-art-sheets` uses. A glyph is drawn by calling a function of yours once per run of set pixels, so the same table works with a framebuffer, a sprite batch or a GPU quad.
 
 Nothing here allocates or depends on a graphics library. Version 1.1.0. Written in C99 with CMake; the generator is Python 3 (standard library only). MIT licence.

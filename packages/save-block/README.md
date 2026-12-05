@@ -1,5 +1,7 @@
 # save-block
 
+> **Moved to Uppercut Engine.** This package now lives in Uppercut Engine, in `engine/include/uce/save.h` and the `save_*.h` headers beside it, and takes the engine's version and licence. It is no longer developed here. Its release tags (save-block@1.0.0) stay and still resolve, so existing pins keep working under the MIT licence; use them until the engine is released.
+
 Saved data that survives a power cut, a wrong disc and a bad card. A game gives this package its settings or progress
 as a block of bytes and two storage callbacks; it keeps the block in two alternating slots, each a versioned record with
 a checksum, loads the newest valid one, and reads every save back before calling it done. A save that is torn, damaged
