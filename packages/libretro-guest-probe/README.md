@@ -204,6 +204,14 @@ Left to the caller, because they know a game: what the guest's memory means (the
 
 The tests need no display, no GPU and no libretro core. They cover the option table, the input bridge, the memory probe against a fake memory map, the RAM window, `nm` lookup, word reads, frame conversion, the command line, and the host end to end against a fake core (`tests/fake_core.c`, a few functions with no emulation) for scripted input, option answers, every port a core declares given a joypad or nothing, the not-started guard, the frame bound, a stop rule, expectations, recording, a hardware-render request refused where no display exists, the context's life against a stand-in context (`tests/gl_fake.c`, so no display is needed: `context_reset` after loading, `context_destroy` with the context still current before `retro_unload_game` and `retro_deinit`, and neither when the context was refused or the game did not load), the frame hook driving two ports from guest memory (with the analog trigger), the frame counts, the guest's stalls and leaps, capture of video and audio with its frame limit, a frame of the wrong size, and the closed-loop example.
 
+Tested at 1.2.1:
+
+| System | Toolchain | Result |
+| --- | --- | --- |
+| macOS 27.2.1 (Apple M6) | Apple clang 21.0.0, CMake 4.5.1, Ninja, SDL3 3.4.20, `tools/check-c.sh`, and the release tarball built in an empty folder | pass, the host test at 79 checks and the context test at 94 |
+| Linux arm64 (Debian trixie, in a container, no GPU) | gcc 14.2.0, CMake 3.31.6, SDL3 3.2.10, `build-and-test.sh`; again with `-DLGP_SDL=SDL2` (SDL2 2.32.4), with `-DLGP_REQUIRE_SDL=OFF`, and under AddressSanitizer and UBSan | pass |
+| Windows 11 Pro (10.0.26300) | MSYS2 UCRT64 clang 22.1.8, CMake 4.4.3, Ninja, SDL3 3.4.16, `build-and-test.ps1` in PowerShell 7 | pass; built against 1.2.0's `host.c`, the context test fails with `'hw reset unload deinit '` |
+
 Tested at 1.2.0:
 
 | System | Toolchain | Result |
