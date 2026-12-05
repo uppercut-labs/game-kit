@@ -26,9 +26,16 @@
  * With LGP_FAKE_PORTS set to N (1 to 10), the core declares N ports with RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, each
  * offering a joypad; without it, none.
  *
+ * With LGP_FAKE_EVENTS naming a file, the core appends a word to it at each step of its life the host decides: "hw"
+ * when its OpenGL context is granted (LGP_FAKE_HW), "reset" at context_reset, "destroy" at context_destroy ("destroy-late"
+ * if the host's get_proc_address no longer answers, that is the context was already gone), "unload" at retro_unload_game
+ * and "deinit" at retro_deinit. LGP_FAKE_NO_DESTROY leaves context_destroy out of its hardware-render request, and
+ * LGP_FAKE_LOAD_FAIL makes retro_load_game fail after the request.
+ *
  * A guest address of 0x8c000100 with an address mask of 0x00ffffff reaches the tick, as on a console that mirrors RAM.
  */
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -47,6 +54,28 @@ static unsigned runs, tick, pace, menu_step;
 static float player_x;
 static unsigned ports_declared;
 static unsigned char port_set[10];
+static struct retro_hw_render_callback hw_given;
+
+static void event(const char *what)
+{
+    const char *path = getenv("LGP_FAKE_EVENTS");
+    FILE *f;
+    if (!path || !*path) {
+        return;
+    }
+    f = fopen(path, "a");
+    if (f) {
+        fprintf(f, "%s ", what);
+        fclose(f);
+    }
+}
+
+static void context_reset(void) { event("reset"); }
+
+static void context_destroy(void)
+{
+    event(hw_given.get_proc_address && hw_given.get_proc_address("glDeleteTextures") ? "destroy" : "destroy-late");
+}
 
 static const struct retro_controller_description fake_devices[] = {
     {"Joypad", RETRO_DEVICE_JOYPAD},
@@ -99,6 +128,7 @@ void retro_set_input_state(retro_input_state_t cb) { state_cb = cb; }
 void retro_init(void)
 {
     memset(ram, 0, sizeof(ram));
+    memset(&hw_given, 0, sizeof(hw_given));
     runs = 0;
     tick = 0;
     menu_step = 0;
@@ -116,7 +146,7 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
     info->geometry.base_height = info->geometry.max_height = 4;
 }
 
-void retro_deinit(void) {}
+void retro_deinit(void) { event("deinit"); }
 
 void retro_get_system_info(struct retro_system_info *info)
 {
@@ -158,14 +188,19 @@ bool retro_load_game(const struct retro_game_info *game)
         hw.context_type = RETRO_HW_CONTEXT_OPENGL_CORE;
         hw.version_major = 3;
         hw.version_minor = 2;
+        hw.context_reset = context_reset;
+        hw.context_destroy = getenv("LGP_FAKE_NO_DESTROY") && *getenv("LGP_FAKE_NO_DESTROY") ? NULL : context_destroy;
         if (!env(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw)) {
             put32(0x130, 1);
+        } else {
+            hw_given = hw;
+            event("hw");
         }
     }
-    return true;
+    return !(getenv("LGP_FAKE_LOAD_FAIL") && *getenv("LGP_FAKE_LOAD_FAIL"));
 }
 
-void retro_unload_game(void) {}
+void retro_unload_game(void) { event("unload"); }
 
 void retro_set_controller_port_device(unsigned port, unsigned device)
 {
