@@ -1,5 +1,7 @@
 # ps2-audsrv-stream
 
+> **Moved to Uppercut Engine.** This package now lives in Uppercut Engine, in `engine/modules/ps2-audsrv-stream`, and takes the engine's version and licence. It is no longer developed here. Its release tags (ps2-audsrv-stream@1.0.0) stay and still resolve, so existing pins keep working under the MIT licence; use them until the engine is released.
+
 Plays a PlayStation 2 game's sound through audsrv. It starts audsrv from a module embedded in the program, sets 16-bit
 stereo at the game's rate, and then, once a frame, keeps audsrv's ring buffer on the IOP full from a callback that
 renders signed 16-bit stereo PCM. The game writes a mixer; this package decides how much to render and when.
