@@ -1,5 +1,7 @@
 # ps2-multitap-pads
 
+> **Moved to Uppercut Engine.** This package now lives in Uppercut Engine, in the PlayStation 2 platform shell, `engine/console/ps2`, and takes the engine's version and licence. It is no longer developed here. Its release tags (ps2-multitap-pads@1.0.0 and ps2-multitap-pads@1.1.0) stay and still resolve, so existing pins keep working under the MIT licence; use them until the engine is released.
+
 Reads up to eight PlayStation 2 controllers (two ports, each with a multitap of four slots) once a frame and tells a game
 for each one: nothing there, a fresh sample, or "there but not readable this frame". It keeps the parts that are easy to
 get wrong: a pad being found is not a pad that left, so a loose plug holds its player slot for a grace period instead of

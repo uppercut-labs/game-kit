@@ -1,5 +1,7 @@
 # hud-path-font
 
+> **Moved to Uppercut Engine.** This package now lives in Uppercut Engine, in `engine/include/uce/stroke_font.h`, and takes the engine's version and licence. It is no longer developed here. Its release tags (hud-path-font@1.0.0) stay and still resolve, so existing pins keep working under the MIT licence; use them until the engine is released.
+
 A single-stroke HUD font for console games. Every glyph is a short path on a six-by-eight drafting grid. The library rasterizes the paths once, at start-up or in a bake step, into a 256 x 128 atlas of 4-bit coverage, calling a function of yours for every covered texel so the atlas can be any texel format the console wants. A renderer that draws lines instead of textured quads strokes the same paths directly, so a game can use the atlas on one console and strokes on another and get the same letters.
 
 Nothing here allocates or depends on a graphics library. Version 1.0.0. Written in C99 with CMake, using `<stdint.h>` types in the public header. MIT licence.

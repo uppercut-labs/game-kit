@@ -1,5 +1,7 @@
 # pad-replay
 
+> **Moved to Uppercut Engine.** This package now lives in Uppercut Engine, in `engine/include/uce/replay.h`, and takes the engine's version and licence. It is no longer developed here. Its release tags (pad-replay@1.0.0) stay and still resolve, so existing pins keep working under the MIT licence; use them until the engine is released.
+
 A plain-text controller replay for a game port: a six-field line format, a reader that refuses a bad file whole, a player
 that gives every pad's state at a frame, and a recorder that writes the same format. A port records a real play session,
 a test replays it with no pad attached, and a builder script writes one by hand.
