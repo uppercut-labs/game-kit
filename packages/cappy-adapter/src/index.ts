@@ -14,6 +14,17 @@ export {
 } from './client.js';
 export { type LaunchEnvironment, optionValue, readLaunchEnvironment } from './env.js';
 export { CappyAdapterError, CappyRejectedError, failureCode, failureMessage } from './errors.js';
+export { fileSha256, followLines, type FollowLinesOptions, type LineFollower } from './files.js';
+export {
+  countMovieFrames,
+  FRAME_RATE_ENV,
+  frameTimeMs,
+  MOVIE_AUDIO_NAME,
+  type MovieLaunch,
+  movieFrameName,
+  movieFramePath,
+  readMovieLaunch,
+} from './movie.js';
 export {
   type ExitInfo,
   type ManagedProcess,

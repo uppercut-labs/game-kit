@@ -163,6 +163,29 @@ export interface Welcome {
   controller: Identity;
 }
 
+/** The fields Cappy accepts on a scenario and on a parameter spec. It refuses the whole scenario list for any other. */
+const SCENARIO_FIELDS = {
+  id: true, name: true, parameters: true, requiredCapabilities: true, metadata: true,
+} as const satisfies Readonly<Record<keyof ScenarioDefinition, true>>;
+const PARAMETER_FIELDS = {
+  type: true, description: true, required: true, default: true, enum: true, minimum: true, maximum: true,
+} as const satisfies Readonly<Record<keyof ScenarioParameterSpec, true>>;
+const PARAMETER_TYPES = {
+  string: true, number: true, integer: true, boolean: true,
+} as const satisfies Readonly<Record<ParameterType, true>>;
+
+function checkParameterFields(scenarioId: string, name: string, spec: unknown): void {
+  if (typeof spec !== 'object' || spec === null || Array.isArray(spec) ||
+      !Object.hasOwn(spec, 'type') || !('type' in spec) || typeof spec.type !== 'string' || !Object.hasOwn(PARAMETER_TYPES, spec.type)) {
+    throw new TypeError(`scenario "${scenarioId}" parameter "${name}" needs a type of string, number, integer or boolean`);
+  }
+  for (const field of Object.keys(spec)) {
+    if (!Object.hasOwn(PARAMETER_FIELDS, field)) {
+      throw new TypeError(`scenario "${scenarioId}" parameter "${name}" has a field Cappy does not accept: "${field}"`);
+    }
+  }
+}
+
 const CAPABILITY_NAME = /^[a-z][a-z0-9_]{0,63}$/;
 const SCENARIO_ID = /^[a-z0-9][a-z0-9_.-]{0,127}$/;
 const PARAMETER_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -192,10 +215,16 @@ export function assertValidRegistry(capabilities: readonly string[], scenarios: 
     if (seen.has(scenario.id)) throw new TypeError(`scenario id "${scenario.id}" is listed twice`);
     seen.add(scenario.id);
     if (scenario.name === '') throw new TypeError(`scenario "${scenario.id}" needs a name`);
-    for (const name of Object.keys(scenario.parameters ?? {})) {
+    for (const field of Object.keys(scenario)) {
+      if (!Object.hasOwn(SCENARIO_FIELDS, field)) {
+        throw new TypeError(`scenario "${scenario.id}" has a field Cappy does not accept: "${field}" (put extra values in metadata)`);
+      }
+    }
+    for (const [name, spec] of Object.entries(scenario.parameters ?? {})) {
       if (!PARAMETER_NAME.test(name)) {
         throw new TypeError(`scenario "${scenario.id}" parameter "${name}" must be a plain identifier`);
       }
+      checkParameterFields(scenario.id, name, spec);
     }
     for (const name of scenario.requiredCapabilities ?? []) {
       if (!CAPABILITY_NAME.test(name)) {
