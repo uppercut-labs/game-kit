@@ -175,6 +175,27 @@ if (movie !== undefined) {
 
 `readMovieLaunch(argv?, env?)` reads `process.argv.slice(2)` and `process.env` by default. It throws a `CappyAdapterError` coded `FRAME_RATE_INVALID` when a movie option is present but `CAPPY_FRAME_RATE` is missing or is not a whole number from 1 to 240, and one coded `MOVIE_DIR_INVALID` when the option has no value. A non-movie launch has neither option; it returns `undefined`. Parsing a folder argument does not require that the output folder already exists. `movieFrameName(n)` throws a `RangeError` for a frame number that is negative, fractional or longer than 8 digits. `frameTimeMs(k, fps)` is k * 1000 / fps: the presented time of frame k after the start. `countMovieFrames` counts the files named like a frame, and a missing folder holds 0.
 
+## Offline renderer adapters
+
+`createOfflineRenderer({ scenarios, render })` supplies the handler, `frame_exact` capability and process supervisor for `runAdapter`. Your render function gets the validated movie directory and frame rate, zero-based `framePath`, and `run` for supervised commands. Await each command and write a continuous sequence beginning at frame 0. Return an optional WAV path and result data. The helper reports the measured frame count, not an estimate from the renderer. A missing movie flag or non-directory output fails while preparing, before the render function runs.
+
+```ts
+import path from 'node:path';
+import { createOfflineRenderer, runAdapter, type OfflineRenderer, type OfflineRenderRequest } from '@uppercut-labs/cappy-adapter';
+
+let offline: OfflineRenderer = createOfflineRenderer({
+  scenarios,
+  render: async ({ run, movie }: OfflineRenderRequest): Promise<void> => {
+    const pattern: string = path.join(movie.directory, 'frame%08d.png');
+    await run('ffmpeg', [
+      '-f', 'lavfi', '-i', 'testsrc2=size=96x64:rate=' + String(movie.frameRate),
+      '-frames:v', '6', '-start_number', '0', '-threads', '1', pattern,
+    ]);
+  },
+});
+process.exit(await runAdapter({ adapter, game, ...offline }));
+```
+
 ## Exports
 
 | Export | What it is |
@@ -184,6 +205,7 @@ if (movie !== undefined) {
 | `readLaunchEnvironment(env?)`, `optionValue(argv, name)` | The endpoint and token Cappy sets, and a `--name value` or `--name=value` option such as `--movie-dir` |
 | `inlineReplay(bytes, format?)`, `fileReplay(path, format?)`, `readReplayHandoff(handoff)` | Build and read the replay payload handoffs, with the SHA-256 checks. An inline payload is at most 1 MiB |
 | `ProcessSupervisor` | `run(command, args, options)` resolves with the output tail on exit code 0 and otherwise rejects with `ProcessExitError`; `start(...)` returns `{ child, output, exit }`; `killAll(signal?)` stops everything still running |
+| `followOperationLog`, `createOfflineRenderer` | Map log markers to an operation; supply a frame-exact render function |
 | `OutputRing` | The last N characters a process wrote, with `tail(lines)` |
 | `fileSha256(path)` | The SHA-256 of a file as lowercase hex, read as a stream |
 | `followLines(path, onLine, options?)` | Follows a file another process appends to and delivers each complete line; returns `{ stop() }` |

@@ -37,6 +37,13 @@ export {
   readMovieLaunch,
 } from './movie.js';
 export {
+  createOfflineRenderer,
+  type OfflineRenderOutput,
+  type OfflineRenderRequest,
+  type OfflineRenderer,
+  type OfflineRendererOptions,
+} from './offline-renderer.js';
+export {
   type ExitInfo,
   type ManagedProcess,
   ProcessExitError,

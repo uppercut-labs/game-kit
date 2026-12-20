@@ -29,16 +29,33 @@ export function movieFramePath(directory: string, frame: number): string {
   return path.join(directory, movieFrameName(frame));
 }
 
-/** Count matching regular files, not directories, symlinks or the audio track. A missing directory holds zero. */
-export async function countMovieFrames(directory: string): Promise<number> {
+export type MovieFrameInventory = {
+  readonly count: number;
+  readonly contiguous: boolean;
+};
+
+export async function inspectMovieFrames(directory: string): Promise<MovieFrameInventory> {
   let entries: readonly Dirent[];
   try {
     entries = await readdir(directory, { withFileTypes: true });
   } catch (error: unknown) {
-    if (isMissingFile(error)) return 0;
+    if (isMissingFile(error)) return { count: 0, contiguous: true };
     throw error;
   }
-  return entries.filter((entry: Dirent): boolean => entry.isFile() && FRAME_FILE.test(entry.name)).length;
+  let count: number = 0;
+  let maxFrame: number = -1;
+  for (const entry of entries) {
+    if (!entry.isFile() || !FRAME_FILE.test(entry.name)) continue;
+    count += 1;
+    maxFrame = Math.max(maxFrame, Number(entry.name.slice(5, 13)));
+  }
+  // Every name has exactly one representation, so max = count - 1 proves the zero-based range has no gaps.
+  return { count, contiguous: maxFrame === count - 1 };
+}
+
+/** Count matching regular files, not directories, symlinks or the audio track. A missing directory holds zero. */
+export async function countMovieFrames(directory: string): Promise<number> {
+  return (await inspectMovieFrames(directory)).count;
 }
 
 export function frameTimeMs(frame: number, frameRate: number): number {
