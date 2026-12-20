@@ -10,7 +10,7 @@ npm install @uppercut-labs/cappy-adapter
 
 ## What runs where
 
-TypeScript compiled to ESM JavaScript, with no runtime dependencies. It needs Node 22 or later, which has a `WebSocket` global; on another runtime pass a class with the same shape (the `ws` package's `WebSocket` works) as `options.WebSocket`. The command examples work in PowerShell, Bash and zsh. The child-process helpers signal the direct child only, so a launcher that starts further processes must pass a signal on itself.
+TypeScript compiled to ESM JavaScript, with no runtime dependencies. It needs Node 22 or later, which has a `WebSocket` global; on another runtime pass a class with the same shape (the `ws` package's `WebSocket` works) as `options.WebSocket`. The command examples work in PowerShell, Bash and zsh. The supervisor owns the POSIX process group or Windows child tree of each launch. A launcher that starts an independent service outside that tree must manage the service itself.
 
 ## Example
 
@@ -75,6 +75,14 @@ The `context` has `op`, a `signal` (an `AbortSignal` that aborts when the operat
 A handler that throws fails the operation. A `CappyAdapterError` (or any error with a string `code`) chooses the code Cappy sees; otherwise the code is `PREPARE_FAILED`, `OPERATION_FAILED`, `STOP_FAILED`, `RECORD_FAILED` or, for a replay, `REPLAY_UNSUPPORTED`. Messages are cut to the 2000 characters Cappy accepts.
 
 The client answers Cappy's pings at once, even while a handler is busy, because Cappy drops an adapter that is silent for six seconds. It fails a second operation with `OPERATION_BUSY`, an unknown scenario with `SCENARIO_NOT_FOUND`, and a `start` that matches nothing with `PROTOCOL_OUT_OF_STATE`. `cancel` is silent: the operation is disposed as `cancelled`.
+
+## Processes with a deadline
+
+Pass the operation's signal to the process supervisor. `timeoutMs` starts at spawn; `graceMs` is the time before forced shutdown (250 ms by default). Timeouts and cancellations reject with `OPERATION_TIMEOUT` and `OPERATION_CANCELLED` after cleanup. Calling `stopAll()` waits for the owned tree and the bounded output drain; `killAll()` remains the fire-and-forget API. `runAdapter` waits on this cleanup before returning.
+
+```ts
+await supervisor.run(renderer, args, { signal: context.signal, timeoutMs: 15_000, graceMs: 200, ringChars: 2_000 });
+```
 
 ## Controller messages
 

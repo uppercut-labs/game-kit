@@ -13,6 +13,8 @@ import {
   type AdapterHandler,
   type CappyAdapterOptions,
   type DisposeReason,
+  type Operation,
+  type OperationContext,
   type ScenarioDefinition,
   type WebSocketConstructor,
 } from '../src/index.js';
@@ -216,6 +218,35 @@ describe('untrusted controller messages', (): void => {
     await controller.waitFor((message): boolean => message.type === 'completed' && message.op === op);
     expect(controller.violations).toEqual([]);
   });
+});
+
+it('refuses a second prepare while running and leaves the first operation untouched', async (): Promise<void> => {
+  let controller: FakeController = await listen();
+  let preparations: number = 0;
+  let finish: (() => void) | undefined;
+  await connected(controller, {
+    prepareScenario(): Operation {
+      preparations += 1;
+      return { start(context: OperationContext): void {
+        context.started();
+        finish = (): void => { context.completed({ kept: true }); };
+      } };
+    },
+  });
+  const first: string = controller.prepareScenario('idle');
+  await controller.waitFor((message): boolean => message.type === 'ready' && message.op === first);
+  controller.start(first);
+  await controller.waitFor((message): boolean => message.type === 'started' && message.op === first);
+  const second: string = controller.prepareScenario('idle');
+  const refusal = await controller.waitFor((message): boolean => message.type === 'failed' && message.op === second);
+  expect(refusal).toMatchObject({ code: 'OPERATION_BUSY' });
+  expect(preparations).toBe(1);
+  if (finish === undefined) throw new Error('first operation ended before it could complete');
+  finish();
+  const completed = await controller.waitFor((message): boolean => message.type === 'completed' && message.op === first);
+  expect(completed).toMatchObject({ result: { kept: true } });
+  expect(controller.of('failed', first)).toHaveLength(0);
+  expect(controller.violations).toEqual([]);
 });
 
 describe('heartbeat', () => {
