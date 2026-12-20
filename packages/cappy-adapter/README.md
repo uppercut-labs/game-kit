@@ -124,6 +124,37 @@ await follower.stop();
 
 A file that does not exist yet is waited for; with `from: 'end'` a file that appears later is read from its start, since everything in it is new. A last line with no line ending is held until its line ending arrives, a character split across two reads is kept whole, and a file observed to shrink or replaced by another file is read again from its start. A truncate and regrow between polls on the same file can look like an append. Reads never overlap. `stop()` reads once more, so lines written just before the writer exited still arrive, and is safe to call twice.
 
+## Running an operation from log markers
+
+`followOperationLog` turns start, event, completion and failure markers into protocol messages. Define regular expressions per scenario and project captured groups onto the event's presented time and payload. Markers run in list order; events before start and duplicate starts are ignored. Supply `writerDone` to drain on writer exit, and pass the operation signal to its supervised process as well.
+
+```ts
+import { followOperationLog, type LogEvent, type LogMatch, type OperationContext } from '@uppercut-labs/cappy-adapter';
+
+return {
+  start(context: OperationContext): Promise<void> {
+    return followOperationLog(context, {
+      path: eventsPath,
+      startTimeoutMs: 2_000,
+      timeoutMs: 20_000,
+      markers: [
+        { kind: 'start', pattern: /^RUN (\d+) START$/ },
+        {
+          kind: 'event', pattern: /^RUN (\d+) HIT (\d+)$/,
+          event: (match: LogMatch, start: LogMatch): LogEvent => ({
+            name: 'HIT',
+            timeMs: (Number(match.captures[0]) - Number(start.captures[0])) * (1000 / 60),
+            payload: { player: Number(match.captures[1]) },
+          }),
+        },
+        { kind: 'complete', pattern: /^RUN (\d+) END$/ },
+        { kind: 'failure', pattern: /^RUN FAIL (.+)$/, message: (match: LogMatch): string => match.captures[0] ?? 'run failed' },
+      ],
+    });
+  },
+};
+```
+
 ## Frame-exact adapters
 
 Cappy's frame-exact movie recorder launches the adapter with a movie folder (`--movie-dir <dir>`, or `--movie-file <path>` whose folder is used) and sets `CAPPY_FRAME_RATE`. The adapter writes frame n as `frame<n as 8 digits>.png` into that folder, optional audio as `frame.wav` beside the frames, and reports frame numbers as an extra `frame` field: `started` carries the frame that shows the operation's time zero, each `event` the frame that first shows it, and `completed` the first frame after the operation, so the operation's frames run from the `started` frame up to, but not including, the `completed` frame.
