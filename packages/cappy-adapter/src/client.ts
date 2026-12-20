@@ -1,3 +1,5 @@
+import { assertNever } from './assert-never.js';
+import { parseControllerPacket } from './controller-packet.js';
 import { CappyAdapterError, CappyRejectedError, failureCode, failureMessage } from './errors.js';
 import {
   type AdapterMessage,
@@ -146,13 +148,6 @@ class Active {
   }
 }
 
-const textOf = (data: unknown): string | undefined => {
-  if (typeof data === 'string') return data;
-  if (data instanceof ArrayBuffer) return new TextDecoder().decode(data);
-  if (ArrayBuffer.isView(data)) return new TextDecoder().decode(data);
-  return undefined;
-};
-
 const isOperationResult = (value: unknown): value is OperationResult => typeof value === 'object' && value !== null;
 
 /**
@@ -210,12 +205,11 @@ export class CappyAdapter {
       }, this.options.handshakeTimeoutMs ?? 10_000);
 
       socket.addEventListener('open', () => this.sendHello());
-      socket.addEventListener('message', (event: { data: unknown }) => {
-        const text = textOf(event.data);
-        if (text !== undefined) this.receive(text, (message) => {
-          if (message.type === 'welcome') settle(() => resolve({ protocol: message.protocol, controller: message.controller }));
+      socket.addEventListener('message', (event: { data: unknown }): void => {
+        this.receive(event.data, (message: ControllerMessage): void => {
+          if (message.type === 'welcome') settle((): void => resolve({ protocol: message.protocol, controller: message.controller }));
           else if (message.type === 'reject') {
-            settle(() => reject(new CappyRejectedError(message.code, message.message)));
+            settle((): void => reject(new CappyRejectedError(message.code, message.message)));
             this.dropSocket();
           }
         });
@@ -276,38 +270,64 @@ export class CappyAdapter {
 
   // Messages from Cappy
 
-  private receive(text: string, onHandshake: (message: ControllerMessage) => void): void {
-    let message: ControllerMessage;
-    try {
-      message = JSON.parse(text) as ControllerMessage;
-    } catch {
+  private receive(data: unknown, onHandshake: (message: ControllerMessage) => void): void {
+    const packet: ReturnType<typeof parseControllerPacket> = parseControllerPacket(data);
+    if (packet.kind === 'invalid') {
+      const current: Active | undefined = this.active;
+      const code: string = ERROR_CODES.PROTOCOL_INVALID_MESSAGE;
+      // In v1 the adapter can reply only for an operation it can identify. An unsolicited
+      // adapter "error" message is not part of the wire schema and would itself be rejected.
+      if (current !== undefined && current.op === packet.op) void this.failActive(current, code, packet.reason);
+      this.reportControllerIssue(code, packet.reason, packet.op);
       return;
     }
-    if (typeof message !== 'object' || message === null || typeof message.type !== 'string') return;
+
+    const message: ControllerMessage = packet.message;
     switch (message.type) {
       case 'welcome':
         if (!this.welcomed) {
+          if (message.protocol !== PROTOCOL_VERSION) {
+            onHandshake({ type: 'reject', code: ERROR_CODES.PROTOCOL_VERSION_INCOMPATIBLE, message: 'unsupported welcome protocol' });
+            return;
+          }
           this.welcomed = true;
           this.sendScenarios();
           onHandshake(message);
         }
         return;
       case 'reject':
-        onHandshake(message);
+        if (!this.welcomed) onHandshake(message);
+        else this.reportControllerIssue(ERROR_CODES.PROTOCOL_OUT_OF_STATE, 'reject after the welcome');
         return;
       case 'ping':
-        // Answer at once, whatever an operation is doing: Cappy gives up on an adapter that is silent for six seconds.
-        this.send({ type: 'pong', nonce: String(message.nonce ?? '') });
+        this.send({ type: 'pong', nonce: message.nonce });
         return;
       case 'error':
-        this.options.onControllerError?.({ code: message.code, message: message.message, ...(message.op === undefined ? {} : { op: message.op }) });
+        this.reportControllerIssue(message.code, message.message, message.op);
+        return;
+      case 'list_scenarios':
+      case 'prepare_scenario':
+      case 'record_start':
+      case 'prepare_replay':
+      case 'start':
+      case 'stop':
+      case 'cancel':
+        if (this.welcomed) this.dispatch(message);
         return;
       default:
-        if (this.welcomed) this.dispatch(message);
+        return assertNever(message);
     }
   }
 
-  private dispatch(message: ControllerMessage): void {
+  private reportControllerIssue(code: string, message: string, op?: string): void {
+    try {
+      this.options.onControllerError?.({ code, message, ...(op === undefined ? {} : { op }) });
+    } catch {
+      // Diagnostics are not allowed to close the adapter or interrupt the operation.
+    }
+  }
+
+  private dispatch(message: Exclude<ControllerMessage, { type: 'welcome' | 'reject' | 'ping' | 'error' }>): void {
     switch (message.type) {
       case 'list_scenarios':
         this.sendScenarios();
@@ -331,7 +351,7 @@ export class CappyAdapter {
         if (this.active?.op === message.op) void this.finish(this.active, 'cancelled');
         return;
       default:
-        return;
+        return assertNever(message);
     }
   }
 

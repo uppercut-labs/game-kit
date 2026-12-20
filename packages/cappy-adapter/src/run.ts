@@ -1,6 +1,7 @@
 import { CappyAdapter, type CappyAdapterOptions } from './client.js';
-import { readLaunchEnvironment } from './env.js';
-import { ProcessSupervisor } from './process.js';
+import { type LaunchEnvironment, readLaunchEnvironment } from './env.js';
+import { failureMessage } from './errors.js';
+import { type ProcessSupervisor } from './process.js';
 
 export interface RunAdapterOptions extends Omit<CappyAdapterOptions, 'endpoint' | 'token'> {
   /** Where to read `CAPPY_ENDPOINT` and `CAPPY_SESSION_TOKEN`. Defaults to `process.env`. */
@@ -20,36 +21,52 @@ export interface RunAdapterOptions extends Omit<CappyAdapterOptions, 'endpoint' 
  * launched through Cappy.
  */
 export async function runAdapter(options: RunAdapterOptions): Promise<number> {
-  const log = options.log ?? ((line: string) => void process.stderr.write(`${line}\n`));
-  let launch;
-  try {
-    launch = readLaunchEnvironment(options.env);
-  } catch (error) {
-    log(`${options.adapter.name}: ${(error as Error).message}`);
-    return 2;
+  const log: (line: string) => void = options.log ?? ((line: string): void => { process.stderr.write(`${line}\n`); });
+  let adapter: CappyAdapter | undefined;
+  let exitCode: 0 | 1 | 2 = 0;
+  function stop(): void {
+    adapter?.close();
   }
-  const adapter = new CappyAdapter({
-    ...options,
-    ...launch,
-    onControllerError:
-      options.onControllerError ?? ((error) => log(`${options.adapter.name}: Cappy reports ${error.code}: ${error.message}`)),
-  });
-  const stop = (): void => adapter.close();
-  if (options.handleSignals !== false) {
-    process.once('SIGINT', stop);
-    process.once('SIGTERM', stop);
-  }
+
   try {
-    await adapter.connect();
-    await adapter.closed;
-    return 0;
-  } catch (error) {
-    log(`${options.adapter.name}: ${(error as Error).message}`);
-    return 1;
+    let launch: LaunchEnvironment | undefined;
+    try {
+      launch = readLaunchEnvironment(options.env);
+    } catch (error: unknown) {
+      log(`${options.adapter.name}: ${failureMessage(error)}`);
+      exitCode = 2;
+    }
+    if (launch !== undefined) {
+      adapter = new CappyAdapter({
+        ...options,
+        ...launch,
+        onControllerError: options.onControllerError ??
+          ((error: { code: string; message: string; op?: string }): void =>
+            log(`${options.adapter.name}: Cappy reports ${error.code}: ${error.message}`)),
+      });
+      if (options.handleSignals !== false) {
+        process.once('SIGINT', stop);
+        process.once('SIGTERM', stop);
+      }
+      try {
+        await adapter.connect();
+        await adapter.closed;
+      } catch (error: unknown) {
+        log(`${options.adapter.name}: ${failureMessage(error)}`);
+        exitCode = 1;
+      }
+    }
   } finally {
-    process.removeListener('SIGINT', stop);
-    process.removeListener('SIGTERM', stop);
-    adapter.close();
-    options.supervisor?.killAll();
+    try {
+      stop();
+      await options.supervisor?.stopAll();
+    } catch (error: unknown) {
+      log(`${options.adapter.name}: ${failureMessage(error)}`);
+      if (exitCode === 0) exitCode = 1;
+    } finally {
+      process.removeListener('SIGINT', stop);
+      process.removeListener('SIGTERM', stop);
+    }
   }
+  return exitCode;
 }

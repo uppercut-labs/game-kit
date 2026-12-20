@@ -1,5 +1,8 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import { ChildProcess, spawn } from 'node:child_process';
 import path from 'node:path';
+import { armDeadline, cancelledError, checkDelay, timeoutError } from './deadline.js';
+import { type CappyAdapterError } from './errors.js';
+import { ProcessTreeError, stopOwnedTree } from './process-tree.js';
 import { OutputRing } from './ring.js';
 
 export interface ProcessOptions {
@@ -7,31 +10,34 @@ export interface ProcessOptions {
   env?: NodeJS.ProcessEnv;
   /** How many trailing characters of output to keep. Defaults to 4000. */
   ringChars?: number;
-  /** `both` (the default) keeps stdout and stderr in one ring; `stderr` keeps stderr only and ignores stdout. */
+  /** `both` keeps stdout and stderr in one ring; `stderr` ignores stdout. Defaults to `both`. */
   capture?: 'both' | 'stderr';
   /** Hide the console window on Windows. Defaults to true. */
   windowsHide?: boolean;
-  /** How long to wait, after the process exits, for its output to finish arriving. Defaults to 250 ms. */
+  /** Maximum time to drain the output after process exit. Defaults to 250 ms. */
   drainMs?: number;
+  /** Optional whole-operation deadline. Elapsed milliseconds from spawn, not an idle timeout. */
+  timeoutMs?: number;
+  /** Aborts the process and its descendants. A signal already aborted never spawns a child. */
+  signal?: AbortSignal;
+  /** Time allowed for graceful shutdown before forcing the owned tree. Defaults to 250 ms. */
+  graceMs?: number;
 }
 
 export interface ExitInfo {
-  /** The exit code, or null when a signal ended the process or it never started. */
   code: number | null;
   signal: NodeJS.Signals | null;
-  /** Set when the process could not be started or could not be signalled, for example `ENOENT`. */
+  /** Spawn, cleanup, deadline or cancellation failure. */
   error?: Error;
 }
 
-/** A started process: the child, the ring that holds its tail output, and a promise for how it ended. */
 export interface ManagedProcess {
   readonly child: ChildProcess;
   readonly output: OutputRing;
-  /** Settles once, when the process exits or fails to start. Never rejects. */
+  /** Settles after the process and its supervised cleanup finish. Never rejects. */
   readonly exit: Promise<ExitInfo>;
 }
 
-/** A command that ended with a non-zero code or a signal. `output` is the tail the ring kept. */
 export class ProcessExitError extends Error {
   readonly command: string;
   readonly args: readonly string[];
@@ -40,9 +46,9 @@ export class ProcessExitError extends Error {
   readonly output: string;
 
   constructor(command: string, args: readonly string[], info: ExitInfo, output: OutputRing) {
-    const name = `${path.basename(command)} ${args[0] ?? ''}`.trim();
-    const tail = output.tail(3).join(' | ');
-    const how = info.signal === null ? `exited ${String(info.code)}` : `was stopped by ${info.signal}`;
+    const name: string = `${path.basename(command)} ${args[0] ?? ''}`.trim();
+    const tail: string = output.tail(3).join(' | ');
+    const how: string = info.signal === null ? `exited ${String(info.code)}` : `was stopped by ${info.signal}`;
     super(tail === '' ? `${name} ${how}` : `${name} ${how}: ${tail}`);
     this.name = 'ProcessExitError';
     this.command = command;
@@ -53,74 +59,157 @@ export class ProcessExitError extends Error {
   }
 }
 
-/**
- * Starts child processes and remembers the ones still running, so a shutdown can stop them all. Output is kept in a
- * ring, so a failure can name the last lines a command printed.
- *
- * `kill` signals the direct child only. A launcher that starts further processes must pass the signal on itself.
- */
-export class ProcessSupervisor {
-  private readonly running = new Set<ManagedProcess>();
+type RunningProcess = {
+  readonly managed: ManagedProcess;
+  readonly stop: (signal: NodeJS.Signals) => void;
+};
+type ProcessSettlement = {
+  readonly finished: Promise<ExitInfo>;
+  readonly resolve: (info: ExitInfo) => void;
+};
 
-  /** How many started processes have not exited yet. */
+function settlement(): ProcessSettlement {
+  let settle: (info: ExitInfo) => void = (): void => undefined;
+  const finished: Promise<ExitInfo> = new Promise((resolve: (info: ExitInfo) => void): void => { settle = resolve; });
+  return { finished, resolve: settle };
+}
+
+function attachDrain(child: ChildProcess, drainMs: number): () => Promise<void> {
+  let closed: boolean = false;
+  let wake: (() => void) | undefined;
+  child.once('close', (): void => {
+    closed = true;
+    wake?.();
+  });
+  return (): Promise<void> => {
+    if (closed) return Promise.resolve();
+    return new Promise((resolve: () => void): void => {
+      const timer: ReturnType<typeof setTimeout> = setTimeout((): void => {
+        // A process outside the managed tree must not hold this pipe open.
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        wake = undefined;
+        resolve();
+      }, drainMs);
+      wake = (): void => {
+        clearTimeout(timer);
+        wake = undefined;
+        resolve();
+      };
+    });
+  };
+}
+
+/** Runs, tracks and shuts down child trees with bounded output. Commands use an argument vector, not a shell. */
+export class ProcessSupervisor {
+  private readonly running: Map<ManagedProcess, RunningProcess> = new Map();
+
   get size(): number {
     return this.running.size;
   }
 
-  /** Starts a process and returns at once. */
   start(command: string, args: readonly string[] = [], options: ProcessOptions = {}): ManagedProcess {
-    const output = new OutputRing(options.ringChars);
-    const capture = options.capture ?? 'both';
-    const child = spawn(command, [...args], {
+    const deadlineMs: number | undefined = options.timeoutMs;
+    const graceMs: number = options.graceMs ?? 250;
+    if (deadlineMs !== undefined) checkDelay(deadlineMs, 'timeoutMs');
+    checkDelay(graceMs, 'graceMs', true);
+    let output: OutputRing = new OutputRing(options.ringChars);
+    const signal: AbortSignal | undefined = options.signal;
+    if (signal?.aborted === true) {
+      return {
+        child: new ChildProcess(),
+        output,
+        exit: Promise.resolve({ code: null, signal: null, error: cancelledError() }),
+      };
+    }
+
+    const platform: NodeJS.Platform = process.platform;
+    let child: ChildProcess = spawn(command, [...args], {
       cwd: options.cwd,
       env: options.env,
-      stdio: ['ignore', capture === 'both' ? 'pipe' : 'ignore', 'pipe'],
+      detached: platform !== 'win32', // An isolated POSIX process group for descendant shutdown.
+      stdio: ['ignore', options.capture === 'stderr' ? 'ignore' : 'pipe', 'pipe'],
       windowsHide: options.windowsHide ?? true,
     });
-    child.stdout?.on('data', (chunk: Buffer) => output.push(chunk));
-    child.stderr?.on('data', (chunk: Buffer) => output.push(chunk));
-    const drainMs = options.drainMs ?? 250;
-    const exit = new Promise<ExitInfo>((resolve) => {
-      let settled = false;
-      const settle = (info: ExitInfo): void => {
-        if (settled) return;
-        settled = true;
-        this.running.delete(managed);
-        resolve(info);
-      };
-      child.once('error', (error) => settle({ code: null, signal: null, error }));
-      child.once('exit', (code, signal) => {
-        // The streams can still hold output when 'exit' fires; give them a moment, but never wait on a grandchild
-        // that keeps the pipes open.
-        const timer = setTimeout(() => settle({ code, signal }), drainMs);
-        child.once('close', () => {
-          clearTimeout(timer);
-          settle({ code, signal });
-        });
+    child.stdout?.on('data', (chunk: Buffer): void => output.push(chunk));
+    child.stderr?.on('data', (chunk: Buffer): void => output.push(chunk));
+
+    const waitForDrain: () => Promise<void> = attachDrain(child, options.drainMs ?? 250);
+    const raw: ProcessSettlement = settlement();
+    let rootExited: boolean = false;
+    let stopping: Promise<void> | undefined;
+    let interrupted: CappyAdapterError | undefined;
+    let cleanupFailed: ProcessTreeError | undefined;
+    const pid: number | undefined = child.pid;
+
+    function requestStop(initial: NodeJS.Signals, issue?: CappyAdapterError): void {
+      if (stopping !== undefined || pid === undefined) return;
+      interrupted = issue;
+      stopping = stopOwnedTree({ pid, platform, rootExited: (): boolean => rootExited }, initial, graceMs).catch((error: unknown): void => {
+        cleanupFailed = error instanceof ProcessTreeError ? error : new ProcessTreeError(error);
+        // Surface a cleanup refusal even if the OS declined to deliver a signal.
+        raw.resolve({ code: null, signal: null });
       });
+    }
+
+    function abort(): void {
+      if (!rootExited) requestStop('SIGTERM', cancelledError());
+    }
+
+    const disarm: () => void = armDeadline(deadlineMs, (): void => {
+      if (!rootExited && deadlineMs !== undefined) requestStop('SIGTERM', timeoutError(deadlineMs, 'process'));
     });
-    const managed: ManagedProcess = { child, output, exit };
-    this.running.add(managed);
+    signal?.addEventListener('abort', abort, { once: true });
+
+    child.once('error', (error: Error): void => {
+      if (pid === undefined) rootExited = true;
+      raw.resolve({ code: null, signal: null, error });
+    });
+    child.once('exit', (code: number | null, stoppedBy: NodeJS.Signals | null): void => {
+      rootExited = true;
+      disarm();
+      raw.resolve({ code, signal: stoppedBy });
+    });
+
+    const exit: Promise<ExitInfo> = raw.finished.then(async (info: ExitInfo): Promise<ExitInfo> => {
+      disarm();
+      signal?.removeEventListener('abort', abort);
+      // POSIX groups can still have descendants after the direct child finished.
+      requestStop('SIGTERM');
+      await stopping;
+      await waitForDrain();
+      const error: Error | undefined = cleanupFailed ?? interrupted ?? info.error;
+      return error === undefined ? info : { ...info, error };
+    });
+    let managed: ManagedProcess = {
+      child, output,
+      exit: exit.finally((): void => { this.running.delete(managed); }),
+    };
+    this.running.set(managed, { managed, stop: requestStop });
     return managed;
   }
 
-  /** Runs a command to the end. Resolves with its output tail on exit code 0, else rejects with a `ProcessExitError`. */
   async run(command: string, args: readonly string[] = [], options: ProcessOptions = {}): Promise<string> {
-    const managed = this.start(command, args, options);
-    const info = await managed.exit;
+    let managed: ManagedProcess = this.start(command, args, options);
+    const info: ExitInfo = await managed.exit;
     if (info.error !== undefined) throw info.error;
     if (info.code !== 0) throw new ProcessExitError(command, args, info, managed.output);
     return managed.output.toString();
   }
 
-  /** Sends a signal to every process that is still running. */
+  /** Request graceful shutdown for every process currently owned. The existing void API remains available. */
   killAll(signal: NodeJS.Signals = 'SIGTERM'): void {
-    for (const managed of this.running) {
-      try {
-        managed.child.kill(signal);
-      } catch {
-        // The process ended between the check and the signal.
-      }
+    for (const record of this.running.values()) record.stop(signal);
+  }
+
+  /** Wait for shutdown, including forced cleanup and a bounded output drain. */
+  async stopAll(signal: NodeJS.Signals = 'SIGTERM'): Promise<void> {
+    while (this.running.size > 0) {
+      const records: readonly RunningProcess[] = Array.from(this.running.values());
+      for (const record of records) record.stop(signal);
+      const exits: readonly ExitInfo[] = await Promise.all(records.map((record: RunningProcess): Promise<ExitInfo> => record.managed.exit));
+      const cleanup: ExitInfo | undefined = exits.find((info: ExitInfo): boolean => info.error instanceof ProcessTreeError);
+      if (cleanup?.error !== undefined) throw cleanup.error;
     }
   }
 }

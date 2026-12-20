@@ -13,6 +13,7 @@ import {
   optionValue,
   readLaunchEnvironment,
   readReplayHandoff,
+  type ScenarioDefinition,
   TOKEN_ENV,
 } from '../src/index.js';
 
@@ -122,5 +123,29 @@ describe('assertValidRegistry', () => {
     expect(() => assertValidRegistry(['Scenarios'], [])).toThrow(/capability "Scenarios"/);
     expect(() => assertValidRegistry([], [{ id: 'x', name: '' }])).toThrow(/needs a name/);
     expect(() => assertValidRegistry([], [{ id: 'x', name: 'X', requiredCapabilities: ['Bad'] }])).toThrow(/capability "Bad"/);
+  });
+
+  it('names the extra scenario or parameter field that Cappy refuses', (): void => {
+    const described: ScenarioDefinition & { readonly description: string } = { id: 'x', name: 'X', description: 'what it shows' };
+    expect((): void => assertValidRegistry([], [described])).toThrow(/scenario "x" has a field Cappy does not accept: "description"/);
+    const level = { type: 'integer', label: 'Level' } as const;
+    expect((): void => assertValidRegistry([], [{ id: 'x', name: 'X', parameters: { level } }]))
+      .toThrow(/parameter "level" has a field Cappy does not accept: "label"/);
+  });
+
+  it('diagnoses malformed specs from plain JavaScript with the parameter name', (): void => {
+    for (const level of [{ type: 'float' }, { type: 'constructor' }, Object.create({ type: 'integer' }), {}, null, 0, []]) {
+      // This untyped call exercises the same boundary as a JavaScript adapter, without casting it to a valid spec.
+      expect((): unknown => Reflect.apply(assertValidRegistry, undefined, [[], [{ id: 'x', name: 'X', parameters: { level } }]]))
+        .toThrow(/parameter "level" needs a type/);
+    }
+  });
+
+  it('allows the documented fields and application metadata', (): void => {
+    const scenario: ScenarioDefinition = {
+      id: 'x', name: 'X', metadata: { description: 'fine here' },
+      parameters: { level: { type: 'integer', description: 'ok', required: false, default: 1, enum: [1, 2], minimum: 1, maximum: 2 } },
+    };
+    expect((): void => assertValidRegistry([], [scenario])).not.toThrow();
   });
 });

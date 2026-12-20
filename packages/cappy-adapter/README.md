@@ -2,7 +2,7 @@
 
 A typed client for [Cappy](https://github.com/uppercut-labs/cappy)'s game adapter protocol, version 1. Cappy launches your game or capture tool, and an adapter inside it connects back over a loopback WebSocket to say which scenarios it can run and to report what happens. This package does the protocol part: the hello and welcome, the heartbeat, the scenario registry, and the operation state Cappy checks (one operation at a time, `started` before `completed`, nothing after the end). You write the handler that runs the game.
 
-It also holds the two helpers every adapter ends up repeating: a child-process runner that keeps the tail of its output, and a shutdown that stops what the adapter started when Cappy hangs up.
+It also holds the helpers adapters end up repeating: a child-process runner that keeps the tail of its output, a shutdown that stops what the adapter started when Cappy hangs up, a build hash from a file, a follower for a log or events file, and the folder contract of the frame-exact movie recorder.
 
 ```sh
 npm install @uppercut-labs/cappy-adapter
@@ -10,7 +10,7 @@ npm install @uppercut-labs/cappy-adapter
 
 ## What runs where
 
-TypeScript compiled to ESM JavaScript, with no runtime dependencies. It needs Node 22 or later, which has a `WebSocket` global; on another runtime pass a class with the same shape (the `ws` package's `WebSocket` works) as `options.WebSocket`. The command examples work in PowerShell, Bash and zsh. The child-process helpers signal the direct child only, so a launcher that starts further processes must pass a signal on itself.
+TypeScript compiled to ESM JavaScript, with no runtime dependencies. It needs Node 22 or later, which has a `WebSocket` global; on another runtime pass a class with the same shape (the `ws` package's `WebSocket` works) as `options.WebSocket`. The command examples work in PowerShell, Bash and zsh. The supervisor owns the POSIX process group or Windows child tree of each launch. A launcher that starts an independent service outside that tree must manage the service itself.
 
 ## Example
 
@@ -76,6 +76,126 @@ A handler that throws fails the operation. A `CappyAdapterError` (or any error w
 
 The client answers Cappy's pings at once, even while a handler is busy, because Cappy drops an adapter that is silent for six seconds. It fails a second operation with `OPERATION_BUSY`, an unknown scenario with `SCENARIO_NOT_FOUND`, and a `start` that matches nothing with `PROTOCOL_OUT_OF_STATE`. `cancel` is silent: the operation is disposed as `cancelled`.
 
+## Processes with a deadline
+
+Pass the operation's signal to the process supervisor. `timeoutMs` starts at spawn; `graceMs` is the time before forced shutdown (250 ms by default). Timeouts and cancellations reject with `OPERATION_TIMEOUT` and `OPERATION_CANCELLED` after cleanup. Calling `stopAll()` waits for the owned tree and the bounded output drain; `killAll()` remains the fire-and-forget API. `runAdapter` waits on this cleanup before returning.
+
+```ts
+await supervisor.run(renderer, args, { signal: context.signal, timeoutMs: 15_000, graceMs: 200, ringChars: 2_000 });
+```
+
+## Controller messages
+
+The adapter validates every controller packet against protocol v1 before using it. A bad packet naming the active operation reports `PROTOCOL_INVALID_MESSAGE` in a `failed` response for that operation. An otherwise unaddressable bad packet triggers `onControllerError` (logged by default with `runAdapter`) without sending a packet v1 cannot accept. A validated `error` diagnostic is also non-fatal and does not itself complete an operation or close the connection.
+
+## Build identity
+
+An adapter for an emulated game can send the hash of the ROM, ELF or EBOOT it runs as the `build` in its hello, so a capture records exactly which binary ran. `fileSha256` reads the file as a stream, so a disc image never sits in memory.
+
+```ts
+import { fileSha256, runAdapter } from '@uppercut-labs/cappy-adapter';
+
+const build = await fileSha256(romPath);
+process.exit(await runAdapter({ adapter, game, build, scenarios, handler }));
+```
+
+## Following a log or events file
+
+`followLines(path, onLine, options)` follows a text file that another process appends to and calls `onLine` once for each complete line, in order, without its `\n` or `\r\n`. An adapter for an emulated game can follow the emulator's log, where the game prints tagged lines, or an events file the guest writes to a memory card folder, and turn each line into a timeline event. It polls the file's size and keeps a byte offset, because file watchers are unreliable on those folders.
+
+```ts
+import { followLines } from '@uppercut-labs/cappy-adapter';
+
+const follower = followLines(logPath, (line) => {
+  const match = /^\[EVENT\] (\S+) (\d+)$/.exec(line);
+  if (match) context.event(match[1], Number(match[2]));
+}, { signal: context.signal });
+
+// After the emulator exits:
+await follower.stop();
+```
+
+| Option | What it does |
+| --- | --- |
+| `from` | `'end'` (the default) delivers only lines written after the call; `'start'` also delivers what the file already holds |
+| `intervalMs` | How often to look at the file. Defaults to 50 |
+| `signal` | Aborting stops the follower |
+| `onError` | Receives an error thrown by `onLine` or by a read, and the follower keeps going. Without it, the first error stops the follower and `stop()` rejects with it |
+
+A file that does not exist yet is waited for; with `from: 'end'` a file that appears later is read from its start, since everything in it is new. A last line with no line ending is held until its line ending arrives, a character split across two reads is kept whole, and a file observed to shrink or replaced by another file is read again from its start. A truncate and regrow between polls on the same file can look like an append. Reads never overlap. `stop()` reads once more, so lines written just before the writer exited still arrive, and is safe to call twice.
+
+## Running an operation from log markers
+
+`followOperationLog` turns start, event, completion and failure markers into protocol messages. Define regular expressions per scenario and project captured groups onto the event's presented time and payload. Markers run in list order; events before start and duplicate starts are ignored. Supply `writerDone` to drain on writer exit, and pass the operation signal to its supervised process as well.
+
+```ts
+import { followOperationLog, type LogEvent, type LogMatch, type OperationContext } from '@uppercut-labs/cappy-adapter';
+
+return {
+  start(context: OperationContext): Promise<void> {
+    return followOperationLog(context, {
+      path: eventsPath,
+      startTimeoutMs: 2_000,
+      timeoutMs: 20_000,
+      markers: [
+        { kind: 'start', pattern: /^RUN (\d+) START$/ },
+        {
+          kind: 'event', pattern: /^RUN (\d+) HIT (\d+)$/,
+          event: (match: LogMatch, start: LogMatch): LogEvent => ({
+            name: 'HIT',
+            timeMs: (Number(match.captures[0]) - Number(start.captures[0])) * (1000 / 60),
+            payload: { player: Number(match.captures[1]) },
+          }),
+        },
+        { kind: 'complete', pattern: /^RUN (\d+) END$/ },
+        { kind: 'failure', pattern: /^RUN FAIL (.+)$/, message: (match: LogMatch): string => match.captures[0] ?? 'run failed' },
+      ],
+    });
+  },
+};
+```
+
+## Frame-exact adapters
+
+Cappy's frame-exact movie recorder launches the adapter with a movie folder (`--movie-dir <dir>`, or `--movie-file <path>` whose folder is used) and sets `CAPPY_FRAME_RATE`. The adapter writes frame n as `frame<n as 8 digits>.png` into that folder, optional audio as `frame.wav` beside the frames, and reports frame numbers as an extra `frame` field: `started` carries the frame that shows the operation's time zero, each `event` the frame that first shows it, and `completed` the first frame after the operation, so the operation's frames run from the `started` frame up to, but not including, the `completed` frame.
+
+```ts
+import { countMovieFrames, frameTimeMs, movieFramePath, readMovieLaunch } from '@uppercut-labs/cappy-adapter';
+
+const movie = readMovieLaunch(); // undefined when this is not a movie launch
+if (movie !== undefined) {
+  context.started({ frame: 0 });
+  await renderFrame(movieFramePath(movie.directory, 42)); // .../frame00000042.png
+  context.event('GOAL', frameTimeMs(42, movie.frameRate), undefined, { fields: { frame: 42 } });
+  // After the last frame is written. Frames 0 to frames - 1 exist, so the first frame after the operation is `frames`.
+  const frames = await countMovieFrames(movie.directory);
+  context.completed({ frames }, undefined, { frame: frames });
+}
+```
+
+`readMovieLaunch(argv?, env?)` reads `process.argv.slice(2)` and `process.env` by default. It throws a `CappyAdapterError` coded `FRAME_RATE_INVALID` when a movie option is present but `CAPPY_FRAME_RATE` is missing or is not a whole number from 1 to 240, and one coded `MOVIE_DIR_INVALID` when the option has no value. A non-movie launch has neither option; it returns `undefined`. Parsing a folder argument does not require that the output folder already exists. `movieFrameName(n)` throws a `RangeError` for a frame number that is negative, fractional or longer than 8 digits. `frameTimeMs(k, fps)` is k * 1000 / fps: the presented time of frame k after the start. `countMovieFrames` counts the files named like a frame, and a missing folder holds 0.
+
+## Offline renderer adapters
+
+`createOfflineRenderer({ scenarios, render })` supplies the handler, `frame_exact` capability and process supervisor for `runAdapter`. Your render function gets the validated movie directory and frame rate, zero-based `framePath`, and `run` for supervised commands. Await each command and write a continuous sequence beginning at frame 0. Return an optional WAV path and result data. The helper reports the measured frame count, not an estimate from the renderer. A missing movie flag or non-directory output fails while preparing, before the render function runs.
+
+```ts
+import path from 'node:path';
+import { createOfflineRenderer, runAdapter, type OfflineRenderer, type OfflineRenderRequest } from '@uppercut-labs/cappy-adapter';
+
+let offline: OfflineRenderer = createOfflineRenderer({
+  scenarios,
+  render: async ({ run, movie }: OfflineRenderRequest): Promise<void> => {
+    const pattern: string = path.join(movie.directory, 'frame%08d.png');
+    await run('ffmpeg', [
+      '-f', 'lavfi', '-i', 'testsrc2=size=96x64:rate=' + String(movie.frameRate),
+      '-frames:v', '6', '-start_number', '0', '-threads', '1', pattern,
+    ]);
+  },
+});
+process.exit(await runAdapter({ adapter, game, ...offline }));
+```
+
 ## Exports
 
 | Export | What it is |
@@ -85,7 +205,13 @@ The client answers Cappy's pings at once, even while a handler is busy, because 
 | `readLaunchEnvironment(env?)`, `optionValue(argv, name)` | The endpoint and token Cappy sets, and a `--name value` or `--name=value` option such as `--movie-dir` |
 | `inlineReplay(bytes, format?)`, `fileReplay(path, format?)`, `readReplayHandoff(handoff)` | Build and read the replay payload handoffs, with the SHA-256 checks. An inline payload is at most 1 MiB |
 | `ProcessSupervisor` | `run(command, args, options)` resolves with the output tail on exit code 0 and otherwise rejects with `ProcessExitError`; `start(...)` returns `{ child, output, exit }`; `killAll(signal?)` stops everything still running |
+| `followOperationLog`, `createOfflineRenderer` | Map log markers to an operation; supply a frame-exact render function |
 | `OutputRing` | The last N characters a process wrote, with `tail(lines)` |
+| `fileSha256(path)` | The SHA-256 of a file as lowercase hex, read as a stream |
+| `followLines(path, onLine, options?)` | Follows a file another process appends to and delivers each complete line; returns `{ stop() }` |
+| `readMovieLaunch(argv?, env?)`, `MovieLaunch` | The movie folder and frame rate of a frame-exact movie launch, or undefined for any other launch |
+| `movieFrameName(n)`, `movieFramePath(dir, n)`, `countMovieFrames(dir)`, `frameTimeMs(n, fps)` | Frame file names, the frames in a folder, and a frame's presented time |
+| `FRAME_RATE_ENV`, `MOVIE_AUDIO_NAME` | `CAPPY_FRAME_RATE` and `frame.wav` |
 | `ERROR_CODES`, `PROTOCOL_VERSION`, `ENDPOINT_ENV`, `TOKEN_ENV`, limits | The codes Cappy and adapters use, and the protocol's constants |
 | `assertValidRegistry` | The check the constructor runs on capabilities and scenarios |
 
@@ -93,8 +219,8 @@ The message types (`AdapterMessage`, `ControllerMessage`, `ScenarioDefinition`, 
 
 ## Notes
 
-- The constructor checks the capability names and scenario registry against the patterns Cappy enforces, so a bad scenario id fails at start-up and not in the middle of a capture.
-- The client sends only the fields that protocol v1 defines, unless a handler asks for more. Cappy as published (1.0.2) refuses a message with an unknown field and fails the operation, so put extra values in an event's `payload`. For a controller that does define extra fields (a frame number for a movie recorder, say), `started(fields)`, `event(name, t, payload, { fields })`, `completed(result, replay, fields)` and the `fields` of a returned `OperationResult` add them. The protocol's own fields cannot be overridden.
+- The constructor checks the capability names and scenario registry against what Cappy enforces: the name patterns, and the fields a scenario and a parameter spec may have. Cappy refuses the whole scenario list for one unknown field, so a bad scenario id or a stray `description` on a scenario fails at start-up and not in the middle of a capture. Extra values belong in a scenario's `metadata`.
+- The client sends only the fields that protocol v1 defines, unless a handler asks for more. Cappy up to 1.0.3 refuses a message with an unknown field and fails the operation, so put extra values in an event's `payload`. The `frame` field belongs to Cappy's frame-exact movie recorder, which is not in a published Cappy release yet. For a controller that does define extra fields (such as that `frame`), `started(fields)`, `event(name, t, payload, { fields })`, `completed(result, replay, fields)` and the `fields` of a returned `OperationResult` add them. The protocol's own fields cannot be overridden.
 - Per-game scenario lists, launch commands and render steps stay in the game's own adapter. This package knows nothing about any game.
 - The tests run a fake controller written from the protocol page and its message schemas. The same client was also run once against Cappy's own controller code to check that they agree.
 

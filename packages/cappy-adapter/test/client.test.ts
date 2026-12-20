@@ -13,6 +13,8 @@ import {
   type AdapterHandler,
   type CappyAdapterOptions,
   type DisposeReason,
+  type Operation,
+  type OperationContext,
   type ScenarioDefinition,
   type WebSocketConstructor,
 } from '../src/index.js';
@@ -161,6 +163,90 @@ describe('handshake', () => {
     expect(() => new CappyAdapter({ ...base, scenarios: [{ id: 'a', name: 'x', parameters: { '1bad': { type: 'string' } } }] })).toThrow(/parameter/);
     expect(() => new CappyAdapter({ ...base, capabilities: ['Frame-Exact'] })).toThrow(/capability/);
   });
+});
+
+describe('untrusted controller messages', (): void => {
+  it('does not dispatch malformed frames and stays connected after all four input failures', async (): Promise<void> => {
+    let diagnostics: Array<{ code: string; message: string }> = [];
+    let prepared: number = 0;
+    let controller: FakeController = await listen();
+    await connected(
+      controller,
+      { prepareScenario: (): {} => { prepared += 1; return {}; } },
+      { onControllerError: (error: { code: string; message: string }): void => { diagnostics.push(error); } },
+    );
+    const malformed: readonly string[] = [
+      '{',
+      '{"type":"unknown"}',
+      '{"type":"prepare_scenario","op":"missing","scenario":"idle"}',
+      '{"type":"prepare_scenario","op":"wrong","scenario":"idle","parameters":[]}',
+    ];
+    for (const packet of malformed) controller.sendText(packet);
+    controller.send({ type: 'ping', nonce: 'still connected' });
+    await controller.waitFor((message): boolean => message.type === 'pong');
+    expect(diagnostics.map((entry): string => entry.code)).toEqual(malformed.map((): string => 'PROTOCOL_INVALID_MESSAGE'));
+    expect(controller.of('failed')).toHaveLength(0); // v1 has no unsolicited adapter diagnostic.
+    expect(controller.violations).toEqual([]);
+    expect(prepared).toBe(0);
+    const op: string = controller.prepareScenario('idle');
+    await controller.waitFor((message): boolean => message.type === 'ready' && message.op === op);
+    expect(prepared).toBe(1);
+  });
+
+  it('replies with a schema-valid failure for a malformed message on the live op and accepts the next op', async (): Promise<void> => {
+    let controller: FakeController = await listen();
+    await connected(controller, { prepareScenario: (): { start(): void } => ({ start(): void { throw new Error('malformed start was dispatched'); } }) });
+    const first: string = controller.prepareScenario('idle');
+    await controller.waitFor((message): boolean => message.type === 'ready' && message.op === first);
+    controller.sendText(JSON.stringify({ type: 'start', op: first, unexpected: true }));
+    const failed = await controller.waitFor((message): boolean => message.type === 'failed' && message.op === first);
+    expect(failed).toMatchObject({ type: 'failed', op: first, code: 'PROTOCOL_INVALID_MESSAGE' });
+    const next: string = controller.prepareScenario('idle');
+    await controller.waitFor((message): boolean => message.type === 'ready' && message.op === next);
+    expect(controller.violations).toEqual([]);
+  });
+
+  it('does not let an advisory controller error or a throwing error hook end an operation', async (): Promise<void> => {
+    let controller: FakeController = await listen();
+    await connected(controller, { prepareScenario: (): { start(): {} } => ({ start(): {} { return {}; } }) }, {
+      onControllerError: (): void => { throw new Error('the reporting hook threw'); },
+    });
+    const op: string = controller.prepareScenario('idle');
+    await controller.waitFor((message): boolean => message.type === 'ready' && message.op === op);
+    controller.send({ type: 'error', code: 'NOTE', message: 'advisory', op });
+    controller.start(op);
+    await controller.waitFor((message): boolean => message.type === 'completed' && message.op === op);
+    expect(controller.violations).toEqual([]);
+  });
+});
+
+it('refuses a second prepare while running and leaves the first operation untouched', async (): Promise<void> => {
+  let controller: FakeController = await listen();
+  let preparations: number = 0;
+  let finish: (() => void) | undefined;
+  await connected(controller, {
+    prepareScenario(): Operation {
+      preparations += 1;
+      return { start(context: OperationContext): void {
+        context.started();
+        finish = (): void => { context.completed({ kept: true }); };
+      } };
+    },
+  });
+  const first: string = controller.prepareScenario('idle');
+  await controller.waitFor((message): boolean => message.type === 'ready' && message.op === first);
+  controller.start(first);
+  await controller.waitFor((message): boolean => message.type === 'started' && message.op === first);
+  const second: string = controller.prepareScenario('idle');
+  const refusal = await controller.waitFor((message): boolean => message.type === 'failed' && message.op === second);
+  expect(refusal).toMatchObject({ code: 'OPERATION_BUSY' });
+  expect(preparations).toBe(1);
+  if (finish === undefined) throw new Error('first operation ended before it could complete');
+  finish();
+  const completed = await controller.waitFor((message): boolean => message.type === 'completed' && message.op === first);
+  expect(completed).toMatchObject({ result: { kept: true } });
+  expect(controller.of('failed', first)).toHaveLength(0);
+  expect(controller.violations).toEqual([]);
 });
 
 describe('heartbeat', () => {
