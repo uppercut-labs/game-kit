@@ -189,7 +189,12 @@ export class FakeController {
   }
 
   send(message: ControllerMessage): void {
-    this.socket?.send(JSON.stringify(message));
+    this.sendText(JSON.stringify(message));
+  }
+
+  /** Send unchecked text without changing the fixture state. */
+  sendText(text: string): void {
+    this.socket?.send(text);
   }
 
   /** Cappy's id for a new operation. */

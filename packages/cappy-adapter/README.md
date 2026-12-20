@@ -76,6 +76,10 @@ A handler that throws fails the operation. A `CappyAdapterError` (or any error w
 
 The client answers Cappy's pings at once, even while a handler is busy, because Cappy drops an adapter that is silent for six seconds. It fails a second operation with `OPERATION_BUSY`, an unknown scenario with `SCENARIO_NOT_FOUND`, and a `start` that matches nothing with `PROTOCOL_OUT_OF_STATE`. `cancel` is silent: the operation is disposed as `cancelled`.
 
+## Controller messages
+
+The adapter validates every controller packet against protocol v1 before using it. A bad packet naming the active operation reports `PROTOCOL_INVALID_MESSAGE` in a `failed` response for that operation. An otherwise unaddressable bad packet triggers `onControllerError` (logged by default with `runAdapter`) without sending a packet v1 cannot accept. A validated `error` diagnostic is also non-fatal and does not itself complete an operation or close the connection.
+
 ## Build identity
 
 An adapter for an emulated game can send the hash of the ROM, ELF or EBOOT it runs as the `build` in its hello, so a capture records exactly which binary ran. `fileSha256` reads the file as a stream, so a disc image never sits in memory.

@@ -163,6 +163,61 @@ describe('handshake', () => {
   });
 });
 
+describe('untrusted controller messages', (): void => {
+  it('does not dispatch malformed frames and stays connected after all four input failures', async (): Promise<void> => {
+    let diagnostics: Array<{ code: string; message: string }> = [];
+    let prepared: number = 0;
+    let controller: FakeController = await listen();
+    await connected(
+      controller,
+      { prepareScenario: (): {} => { prepared += 1; return {}; } },
+      { onControllerError: (error: { code: string; message: string }): void => { diagnostics.push(error); } },
+    );
+    const malformed: readonly string[] = [
+      '{',
+      '{"type":"unknown"}',
+      '{"type":"prepare_scenario","op":"missing","scenario":"idle"}',
+      '{"type":"prepare_scenario","op":"wrong","scenario":"idle","parameters":[]}',
+    ];
+    for (const packet of malformed) controller.sendText(packet);
+    controller.send({ type: 'ping', nonce: 'still connected' });
+    await controller.waitFor((message): boolean => message.type === 'pong');
+    expect(diagnostics.map((entry): string => entry.code)).toEqual(malformed.map((): string => 'PROTOCOL_INVALID_MESSAGE'));
+    expect(controller.of('failed')).toHaveLength(0); // v1 has no unsolicited adapter diagnostic.
+    expect(controller.violations).toEqual([]);
+    expect(prepared).toBe(0);
+    const op: string = controller.prepareScenario('idle');
+    await controller.waitFor((message): boolean => message.type === 'ready' && message.op === op);
+    expect(prepared).toBe(1);
+  });
+
+  it('replies with a schema-valid failure for a malformed message on the live op and accepts the next op', async (): Promise<void> => {
+    let controller: FakeController = await listen();
+    await connected(controller, { prepareScenario: (): { start(): void } => ({ start(): void { throw new Error('malformed start was dispatched'); } }) });
+    const first: string = controller.prepareScenario('idle');
+    await controller.waitFor((message): boolean => message.type === 'ready' && message.op === first);
+    controller.sendText(JSON.stringify({ type: 'start', op: first, unexpected: true }));
+    const failed = await controller.waitFor((message): boolean => message.type === 'failed' && message.op === first);
+    expect(failed).toMatchObject({ type: 'failed', op: first, code: 'PROTOCOL_INVALID_MESSAGE' });
+    const next: string = controller.prepareScenario('idle');
+    await controller.waitFor((message): boolean => message.type === 'ready' && message.op === next);
+    expect(controller.violations).toEqual([]);
+  });
+
+  it('does not let an advisory controller error or a throwing error hook end an operation', async (): Promise<void> => {
+    let controller: FakeController = await listen();
+    await connected(controller, { prepareScenario: (): { start(): {} } => ({ start(): {} { return {}; } }) }, {
+      onControllerError: (): void => { throw new Error('the reporting hook threw'); },
+    });
+    const op: string = controller.prepareScenario('idle');
+    await controller.waitFor((message): boolean => message.type === 'ready' && message.op === op);
+    controller.send({ type: 'error', code: 'NOTE', message: 'advisory', op });
+    controller.start(op);
+    await controller.waitFor((message): boolean => message.type === 'completed' && message.op === op);
+    expect(controller.violations).toEqual([]);
+  });
+});
+
 describe('heartbeat', () => {
   it('answers pings while a handler is still preparing', async () => {
     const controller = await listen({ pingEveryMs: 20 });
