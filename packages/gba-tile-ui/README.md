@@ -165,7 +165,7 @@ Tested at 1.1.0:
 | Linux x86-64 (Debian 12, in a container) | gcc 12.2.0, `tools/check-c.sh`: the library tests (the glue is compiled against a made-up `gba.h` in `tests/fake_gba`) and the example consumer; the library test again with the address and undefined-behaviour sanitizers of gcc and clang | pass |
 | devkitARM (`devkitpro/devkitarm:latest`) with libgba | arm-none-eabi-gcc 16.1.0, `-mthumb -mthumb-interwork -mcpu=arm7tdmi -O2`: `src/gba_tile_ui.c` with `-std=c99 -Wall -Wextra -Wpedantic -Wconversion -Werror`, with four maps and with one map and a fixed clip; a program that includes `gba_tile_ui_gba.h`, linked with `-specs=gba.specs -lgba` | builds clean. The three games under "Speed" ran in mGBA 0.10.5, not on a console |
 | Windows 11 x64 | MSYS2 UCRT64 clang 22.1.8, CMake 4.4.3, Ninja 1.13.2, `build-and-test.ps1` and the example consumer | pass |
-| macOS 27.0, Apple silicon, at 1.0.0 | Apple clang 21.0.0, CMake 4.5.1, Ninja, `tools/check-c.sh` | pass |
+| macOS 27.0, Apple silicon | Apple clang 21.0.0, CMake 4.5.1, Ninja, `tools/check-c.sh` | pass |
 
 Build and run the test, from this folder:
 
