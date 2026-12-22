@@ -178,19 +178,57 @@ describe('untrusted controller messages', (): void => {
     const malformed: readonly string[] = [
       '{',
       '{"type":"unknown"}',
-      '{"type":"prepare_scenario","op":"missing","scenario":"idle"}',
-      '{"type":"prepare_scenario","op":"wrong","scenario":"idle","parameters":[]}',
+      '{"type":"ping"}',
+      '{"type":"ping","nonce":7}',
     ];
     for (const packet of malformed) controller.sendText(packet);
     controller.send({ type: 'ping', nonce: 'still connected' });
     await controller.waitFor((message): boolean => message.type === 'pong');
     expect(diagnostics.map((entry): string => entry.code)).toEqual(malformed.map((): string => 'PROTOCOL_INVALID_MESSAGE'));
-    expect(controller.of('failed')).toHaveLength(0); // v1 has no unsolicited adapter diagnostic.
+    expect(controller.of('failed')).toHaveLength(0); // Without an op, v1 has no reply an adapter may send.
     expect(controller.violations).toEqual([]);
     expect(prepared).toBe(0);
     const op: string = controller.prepareScenario('idle');
     await controller.waitFor((message): boolean => message.type === 'ready' && message.op === op);
     expect(prepared).toBe(1);
+  });
+
+  it.each([
+    ['a missing field', { type: 'prepare_scenario', scenario: 'idle' }],
+    ['a wrong field type', { type: 'prepare_scenario', scenario: 'idle', parameters: [] }],
+    ['an unknown field', { type: 'record_start', later: true }],
+    ['an unknown type', { type: 'prepare_later' }],
+  ])('fails the operation a malformed request would have begun: %s', async (_name: string, request: Record<string, unknown>): Promise<void> => {
+    let diagnostics: string[] = [];
+    let prepared: number = 0;
+    let controller: FakeController = await listen();
+    await connected(
+      controller,
+      { prepareScenario: (): {} => { prepared += 1; return {}; } },
+      { onControllerError: (error: { code: string }): void => { diagnostics.push(error.code); } },
+    );
+    const refused: string = controller.beginUnchecked(request);
+    const failed = await controller.waitFor((message): boolean => message.type === 'failed');
+    expect(failed).toMatchObject({ type: 'failed', op: refused, code: 'PROTOCOL_INVALID_MESSAGE' });
+    expect(diagnostics).toEqual(['PROTOCOL_INVALID_MESSAGE']);
+    expect(prepared).toBe(0);
+    const next: string = controller.prepareScenario('idle');
+    await controller.waitFor((message): boolean => message.type === 'ready' && message.op === next);
+    expect(controller.violations).toEqual([]);
+  });
+
+  it('sends nothing more about an operation that has ended', async (): Promise<void> => {
+    let controller: FakeController = await listen();
+    await connected(controller, { prepareScenario: (): { start(): {} } => ({ start(): {} { return {}; } }) });
+    const op: string = controller.prepareScenario('idle');
+    await controller.waitFor((message): boolean => message.type === 'ready');
+    controller.start(op);
+    await controller.waitFor((message): boolean => message.type === 'completed');
+    controller.sendText(JSON.stringify({ type: 'stop', op, unexpected: true }));
+    controller.send({ type: 'ping', nonce: 'after the stop' });
+    await controller.waitFor((message): boolean => message.type === 'pong');
+    expect(controller.of('failed')).toEqual([]);
+    expect(controller.violations).toEqual([]);
   });
 
   it('replies with a schema-valid failure for a malformed message on the live op and accepts the next op', async (): Promise<void> => {

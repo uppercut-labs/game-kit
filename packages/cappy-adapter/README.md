@@ -80,13 +80,15 @@ The client answers Cappy's pings at once, even while a handler is busy, because 
 
 Pass the operation's signal to the process supervisor. `timeoutMs` starts at spawn; `graceMs` is the time before forced shutdown (250 ms by default). Timeouts and cancellations reject with `OPERATION_TIMEOUT` and `OPERATION_CANCELLED` after cleanup. Calling `stopAll()` waits for the owned tree and the bounded output drain; `killAll()` remains the fire-and-forget API. `runAdapter` waits on this cleanup before returning.
 
+On Windows the supervisor stops a tree with `taskkill`. A console process refuses the polite request, so it is ended by force. Each `taskkill` start can take a second or more on a busy machine, so allow for that on top of `graceMs`. `ExitInfo.signal` then names the signal you asked for, as it does on macOS and Linux.
+
 ```ts
 await supervisor.run(renderer, args, { signal: context.signal, timeoutMs: 15_000, graceMs: 200, ringChars: 2_000 });
 ```
 
 ## Controller messages
 
-The adapter validates every controller packet against protocol v1 before using it. A bad packet naming the active operation reports `PROTOCOL_INVALID_MESSAGE` in a `failed` response for that operation. An otherwise unaddressable bad packet triggers `onControllerError` (logged by default with `runAdapter`) without sending a packet v1 cannot accept. A validated `error` diagnostic is also non-fatal and does not itself complete an operation or close the connection.
+The adapter validates every controller packet against protocol v1 before using it. A bad packet that names an operation gets a `failed` response with `PROTOCOL_INVALID_MESSAGE` for that operation, including a bad request to begin one, so Cappy hears at once instead of waiting for its timeout. A bad packet that names no operation has no legal reply in v1. Every bad packet also triggers `onControllerError` (logged by default with `runAdapter`), and the connection stays open. A validated `error` diagnostic is also non-fatal and does not itself complete an operation or close the connection.
 
 ## Build identity
 

@@ -67,7 +67,7 @@ describe('offline renderer', (): void => {
     }
   });
 
-  it('runs the renderer, copies audio, and sends the exclusive end frame', async (): Promise<void> => {
+  it('runs the renderer, copies audio, and sends the exclusive end frame', { timeout: 60_000 }, async (): Promise<void> => {
     const directory: string = await folder();
     const source: string = path.join(directory, 'source.wav');
     await writeFile(source, 'WAV fixture');
@@ -82,7 +82,7 @@ describe('offline renderer', (): void => {
     }));
     await control.waitFor((message): boolean => message.type === 'ready');
     control.start(op);
-    await control.waitFor((message): boolean => message.type === 'completed');
+    await control.waitFor((message): boolean => message.type === 'completed', 45_000);
     expect(control.of('started', op)).toMatchObject([{ frame: 0 }]);
     expect(control.of('completed', op)).toMatchObject([{ frame: 2, result: { frames: 2, label: 'clip' } }]);
     expect(await readFile(path.join(directory, MOVIE_AUDIO_NAME), 'utf8')).toBe('WAV fixture');
@@ -115,7 +115,7 @@ describe('offline renderer', (): void => {
     }
   });
 
-  it('stops the running renderer when the operation deadline passes', async (): Promise<void> => {
+  it('stops the running renderer when the operation deadline passes', { timeout: 60_000 }, async (): Promise<void> => {
     const directory: string = await folder();
     let factory: OfflineRenderer = createOfflineRenderer({
       scenarios, argv: ['--movie-dir', directory], env: { [FRAME_RATE_ENV]: '30' }, timeoutMs: 100, graceMs: 10,
@@ -126,7 +126,7 @@ describe('offline renderer', (): void => {
     const { control, op, session }: Rig = await prepare(factory);
     await control.waitFor((message): boolean => message.type === 'ready');
     control.start(op);
-    await control.waitFor((message): boolean => message.type === 'failed');
+    await control.waitFor((message): boolean => message.type === 'failed', 45_000); // Stopping a tree on Windows can take seconds.
     expect(control.of('failed', op)).toMatchObject([{ code: 'OPERATION_TIMEOUT' }]);
     expect(factory.supervisor.size).toBe(0);
     control.hangUp();
