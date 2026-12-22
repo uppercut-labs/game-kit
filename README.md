@@ -4,7 +4,7 @@ Small, focused packages from Uppercut Labs for making, porting, testing and capt
 
 ## Packages
 
-Every package is at version 1.0.0 or later; each README gives its current version. npm packages are on npm under `@uppercut-labs`, Python packages are on PyPI with the `uppercut-` prefix, and C and Swift packages are released as git tags `<name>@<version>` in this repository.
+Every package is at version 1.0.0 or later; each README gives its current version. npm packages are on npm under `@uppercut-labs`. [`@uppercut-labs/game-kit`](packages/game-kit) holds all of them, and new ones are added there. Python packages are on PyPI with the `uppercut-` prefix, and C and Swift packages are released as git tags `<name>@<version>` in this repository.
 
 ### TypeScript
 

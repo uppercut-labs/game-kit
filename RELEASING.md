@@ -16,12 +16,12 @@ python tools/release_gate.py --artifact <the packed artifact>
 
 `node tools/release.mjs` does the whole npm release. It needs `gh` signed in with write access to this repository, and everything the gate needs. It needs no npm token.
 
-1. Bump `version` in `packages/<name>/package.json`, run `npm install`, and note the change in the package README if behavior changed. Merge that to `main`.
+1. Bump `version` in `packages/<name>/package.json` and in `packages/game-kit/package.json`, which carries a copy of every module. Run `npm install` and `npm run build`, and note the change in the package README if behavior changed. Merge that to `main`.
 2. From a clean checkout of `main`:
 
    ```bash
    npm ci
-   node tools/release.mjs <name> [<name> ...]
+   node tools/release.mjs <name> [<name> ...] game-kit
    ```
 
    For each package it runs the checks, packs the tarball, runs the gate on it and creates the GitHub release `<name>@<version>` with the tarball attached. Publishing that release starts the `Publish to npm` workflow, which uploads the attached tarball through npm [trusted publishing](https://docs.npmjs.com/trusted-publishers). Nobody approves the upload. The command finishes when npm serves the same bytes the gate accepted.
@@ -30,9 +30,16 @@ If the upload fails, fix the cause and re-run the failed `Publish to npm` run. R
 
 The workflow must stay named `publish.yml`, because npm accepts uploads only from that file in this repository. It uploads and does nothing else. Builds and tests run before the release, not in the workflow.
 
-### A new package
+### A new module
 
-npm accepts a trusted publisher only for a package that already exists, and adding one needs a two-factor check by the account owner, once per package name. The rule expires unless a version is published through it within 2 days, so prepare the release first with `node tools/release.mjs <name> --draft`, and publish the draft once the rule exists.
+Ship it inside `@uppercut-labs/game-kit`, the package that holds every module. It needs no new npm name and nobody's approval.
+
+1. Add `packages/<name>` like the other modules, named `@uppercut-labs/<name>`, with `"private": true`.
+2. Run `npm run build`. It adds the module to `packages/game-kit` as `@uppercut-labs/game-kit/<name>`, and updates that package's `exports` and README.
+3. Raise the minor version of `packages/game-kit` and merge to `main`.
+4. Run `node tools/release.mjs game-kit`.
+
+Avoid giving a module its own npm name. npm asks the account owner to approve every new name with a two-factor check, and no token or workflow can do that.
 
 ## Python packages
 
