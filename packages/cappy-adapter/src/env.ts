@@ -2,8 +2,8 @@ import { CappyAdapterError } from './errors.js';
 import { ENDPOINT_ENV, TOKEN_ENV } from './protocol.js';
 
 export type LaunchEnvironment = {
-  endpoint: string;
-  token: string;
+  readonly endpoint: string;
+  readonly token: string;
 };
 
 /** Reads the endpoint and session token Cappy sets for a game it launches. Throws `NOT_LAUNCHED_BY_CAPPY` when either is missing. */

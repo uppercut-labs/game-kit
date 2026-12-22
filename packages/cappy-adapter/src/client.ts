@@ -2,7 +2,14 @@ import { assertNever } from './assert-never.js';
 import { parseControllerPacket } from './controller-packet.js';
 import { detach } from './detach.js';
 import { CappyAdapterError, CappyRejectedError, failureCode, failureMessage } from './errors.js';
-import { ERROR_CODES, EVENT_NAME_PATTERN, MAX_FAILURE_CODE_LENGTH, OPERATION_ID_PATTERN, PROTOCOL_VERSION, assertValidRegistry } from './protocol.js';
+import {
+  ERROR_CODES,
+  EVENT_NAME_PATTERN,
+  MAX_FAILURE_CODE_LENGTH,
+  OPERATION_ID_PATTERN,
+  PROTOCOL_VERSION,
+  assertValidRegistry,
+} from './protocol.js';
 import type {
   AdapterMessage,
   ControllerMessage,
@@ -46,11 +53,11 @@ export type ExtensionFields = Readonly<Record<string, unknown>>;
 
 /** What a finished operation reports in `completed`. */
 export type OperationResult = {
-  result?: Record<string, unknown>;
+  readonly result?: Readonly<Record<string, unknown>>;
   /** The replay payload of a freeform recording. See `inlineReplay` and `fileReplay`. */
-  replay?: ReplayHandoff;
+  readonly replay?: ReplayHandoff;
   /** Extension fields for the `completed` message. */
-  fields?: ExtensionFields;
+  readonly fields?: ExtensionFields;
 };
 
 /** What a handler uses to report on the operation it is running. Every method does nothing once the operation has ended. */
@@ -66,7 +73,7 @@ export interface OperationContext {
    */
   event(name: string, t: number, payload?: unknown, options?: { durationMs?: number; fields?: ExtensionFields }): boolean;
   /** Ends the operation as completed. Sends `started` first when it was not sent, because Cappy never accepts a `completed` before it. */
-  completed(result?: Record<string, unknown>, replay?: ReplayHandoff, fields?: ExtensionFields): boolean;
+  completed(result?: Readonly<Record<string, unknown>>, replay?: ReplayHandoff, fields?: ExtensionFields): boolean;
   /** Ends the operation as failed. */
   failed(code: string, message: string): boolean;
 }
@@ -86,18 +93,18 @@ export interface Operation {
 }
 
 export type ScenarioRequest = {
-  op: string;
-  scenario: ScenarioDefinition;
-  parameters: Readonly<Record<string, ParameterValue>>;
-  presentation: Presentation | undefined;
+  readonly op: string;
+  readonly scenario: ScenarioDefinition;
+  readonly parameters: Readonly<Record<string, ParameterValue>>;
+  readonly presentation: Presentation | undefined;
 };
 
 export type ReplayRequest = {
-  op: string;
+  readonly op: string;
   /** The payload, with its SHA-256 (and size, for a file) already checked. */
-  bytes: Uint8Array;
-  handoff: ReplayHandoff;
-  presentation: Presentation | undefined;
+  readonly bytes: Uint8Array;
+  readonly handoff: ReplayHandoff;
+  readonly presentation: Presentation | undefined;
 };
 
 /**
@@ -108,30 +115,30 @@ export interface AdapterHandler {
   /** Without it, `prepare_scenario` fails with `UNSUPPORTED_OPERATION`. */
   prepareScenario?(request: ScenarioRequest): Promise<Operation> | Operation;
   /** Starts a freeform recording. Call `context.started()`. Without it, or without the `freeform_recording` capability, `record_start` fails. */
-  startRecording?(request: { op: string }, context: OperationContext): Promise<Operation | void> | Operation | void;
+  startRecording?(request: { readonly op: string }, context: OperationContext): Promise<Operation | void> | Operation | void;
   /** Without it, `prepare_replay` fails with `REPLAY_UNSUPPORTED`. */
   prepareReplay?(request: ReplayRequest): Promise<Operation> | Operation;
 }
 
 export type CappyAdapterOptions = {
   /** The `CAPPY_ENDPOINT` URL. */
-  endpoint: string;
+  readonly endpoint: string;
   /** The `CAPPY_SESSION_TOKEN` value. */
-  token: string;
-  adapter: Identity;
-  game: { id: string; name?: string };
-  build?: string;
+  readonly token: string;
+  readonly adapter: Identity;
+  readonly game: { readonly id: string; readonly name?: string };
+  readonly build?: string;
   /** Capability names for the hello. Defaults to `scenarios`. */
-  capabilities?: readonly string[];
+  readonly capabilities?: readonly string[];
   /** The scenario registry, sent after the welcome and again on `list_scenarios`. */
-  scenarios?: readonly ScenarioDefinition[];
-  handler: AdapterHandler;
+  readonly scenarios?: readonly ScenarioDefinition[];
+  readonly handler: AdapterHandler;
   /** Defaults to `globalThis.WebSocket`. Pass the `ws` package's class on a Node without the global. */
-  WebSocket?: WebSocketConstructor;
+  readonly WebSocket?: WebSocketConstructor;
   /** How long to wait for the welcome. Defaults to 10 000 ms. */
-  handshakeTimeoutMs?: number;
+  readonly handshakeTimeoutMs?: number;
   /** Called for an `error` message from Cappy, which tells the adapter why it failed an operation. */
-  onControllerError?(error: { code: string; message: string; op?: string }): void;
+  readonly onControllerError?: (error: { readonly code: string; readonly message: string; readonly op?: string }) => void;
 };
 
 type Phase = 'preparing' | 'ready' | 'running';
@@ -556,7 +563,7 @@ export class CappyAdapter {
         });
         return true;
       },
-      completed: (result?: Record<string, unknown>, replay?: ReplayHandoff, fields?: ExtensionFields): boolean => {
+      completed: (result?: Readonly<Record<string, unknown>>, replay?: ReplayHandoff, fields?: ExtensionFields): boolean => {
         if (!live()) return false;
         if (!active.startedSent) {
           active.startedSent = true;

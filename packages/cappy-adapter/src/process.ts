@@ -6,29 +6,29 @@ import { ProcessTreeError, stopOwnedTree } from './process-tree.js';
 import { OutputRing } from './ring.js';
 
 export type ProcessOptions = {
-  cwd?: string;
-  env?: NodeJS.ProcessEnv;
+  readonly cwd?: string;
+  readonly env?: NodeJS.ProcessEnv;
   /** How many trailing characters of output to keep. Defaults to 4000. */
-  ringChars?: number;
+  readonly ringChars?: number;
   /** `both` keeps stdout and stderr in one ring; `stderr` ignores stdout. Defaults to `both`. */
-  capture?: 'both' | 'stderr';
+  readonly capture?: 'both' | 'stderr';
   /** Hide the console window on Windows. Defaults to true. */
-  shouldHideWindow?: boolean;
+  readonly shouldHideWindow?: boolean;
   /** Maximum time to drain the output after process exit. Defaults to 250 ms. */
-  drainMs?: number;
+  readonly drainMs?: number;
   /** Optional whole-operation deadline. Elapsed milliseconds from spawn, not an idle timeout. */
-  timeoutMs?: number;
+  readonly timeoutMs?: number;
   /** Aborts the process and its descendants. A signal already aborted never spawns a child. */
-  signal?: AbortSignal;
+  readonly signal?: AbortSignal;
   /** Time allowed for graceful shutdown before forcing the owned tree. Defaults to 250 ms. */
-  graceMs?: number;
+  readonly graceMs?: number;
 };
 
 export type ExitInfo = {
-  code: number | null;
-  signal: NodeJS.Signals | null;
+  readonly code: number | null;
+  readonly signal: NodeJS.Signals | null;
   /** Spawn, cleanup, deadline or cancellation failure. */
-  error?: Error;
+  readonly error?: Error;
 };
 
 export type ManagedProcess = {

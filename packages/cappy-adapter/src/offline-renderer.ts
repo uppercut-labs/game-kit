@@ -24,7 +24,7 @@ export type OfflineRenderRequest = {
 export type OfflineRenderOutput = {
   /** Optional WAV to put beside the frames as frame.wav. May already be in that location. */
   readonly audioPath?: string;
-  readonly result?: Record<string, unknown>;
+  readonly result?: Readonly<Record<string, unknown>>;
 };
 
 export type OfflineRendererOptions = {

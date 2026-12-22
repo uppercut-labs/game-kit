@@ -7,13 +7,13 @@ import type { ProcessSupervisor } from './process.js';
 
 export type RunAdapterOptions = Omit<CappyAdapterOptions, 'endpoint' | 'token'> & {
   /** Where to read `CAPPY_ENDPOINT` and `CAPPY_SESSION_TOKEN`. Defaults to `process.env`. */
-  env?: NodeJS.ProcessEnv;
+  readonly env?: NodeJS.ProcessEnv;
   /** Processes to stop when the connection ends. */
-  supervisor?: ProcessSupervisor;
+  readonly supervisor?: ProcessSupervisor;
   /** Where diagnostics go. Defaults to a line on stderr. */
-  log?(line: string): void;
+  readonly log?: (line: string) => void;
   /** Stop on SIGINT and SIGTERM. Defaults to true. */
-  shouldHandleSignals?: boolean;
+  readonly shouldHandleSignals?: boolean;
 };
 
 /**
@@ -24,7 +24,6 @@ export type RunAdapterOptions = Omit<CappyAdapterOptions, 'endpoint' | 'token'> 
  */
 export async function runAdapter(options: RunAdapterOptions): Promise<number> {
   const log: (line: string) => void =
-    // eslint-disable-next-line @typescript-eslint/unbound-method -- a log sink is called as a plain function
     options.log ??
     ((line: string): void => {
       process.stderr.write(`${line}\n`);
@@ -49,7 +48,7 @@ export async function runAdapter(options: RunAdapterOptions): Promise<number> {
         ...launch,
         onControllerError:
           options.onControllerError ??
-          ((error: { code: string; message: string; op?: string }): void =>
+          ((error: { readonly code: string; readonly message: string; readonly op?: string }): void =>
             log(`${options.adapter.name}: Cappy reports ${error.code}: ${error.message}`)),
       });
       if (options.shouldHandleSignals !== false) {
