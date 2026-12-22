@@ -253,7 +253,7 @@ Tested at 1.1.0:
 | macOS 27.0 (Apple M6) | Apple clang 21.0.0, CMake 4.5.1, Ninja 1.13.2, `tools/check-c.sh` | pass (poller 293 checks, glue 33, names 11, pad-replay table 24) |
 | Linux arm64 (Debian trixie, in a container) | gcc 14.2 and clang 19.1; gcc under AddressSanitizer and UBSan | pass |
 | PS2SDK: a PS2SDK image with gsKit (image id `sha256:59d1808a9ba4`, built 2026-11-22), Docker on Apple M6 | mips64r5900el-ps2-elf-gcc; a test ELF that calls `mpad_ps2_reset_iop`, `mpad_ps2_open_all`, `mpad_ps2_poll_all` and the ps2-audsrv-stream start and feed, built with `-Wall -Wextra -Werror` and linked with `-lpadx -lmtap -laudsrv -lpatches` (and with `-lpad`), the modules embedded by `bin2c`; every source file also compiles with `-std=c99 -Wpedantic -Werror` | builds clean; the new functions are in the ELF |
-| GameCube: devkitPPC (powerpc-eabi-gcc 16.2.0) with libogc | `mpad/sample.h` with `MPAD_SHORT_NAMES`, and det-core with `DET_SDK_TYPES`, in one file with `-std=c99 -Wpedantic -Werror` | compiles |
+| GameCube: devkitPPC (powerpc-eabi-gcc 16.2.0) with libogc | `mpad/sample.h` with `MPAD_SHORT_NAMES`, and the types header now in [console-int-types](../console-int-types), taking the SDK's names, in one file with `-std=c99 -Wpedantic -Werror` | compiles |
 
 Tested at 1.0.0:
 
