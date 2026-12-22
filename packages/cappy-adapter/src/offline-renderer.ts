@@ -4,7 +4,14 @@ import path from 'node:path';
 import { type AdapterHandler, type Operation, type OperationContext, type OperationResult, type ScenarioRequest } from './client.js';
 import { armDeadline, cancelledError, checkDelay, timeoutError } from './deadline.js';
 import { CappyAdapterError, failureMessage } from './errors.js';
-import { inspectMovieFrames, MOVIE_AUDIO_NAME, type MovieFrameInventory, type MovieLaunch, movieFramePath, readMovieLaunch } from './movie.js';
+import {
+  inspectMovieFrames,
+  MOVIE_AUDIO_NAME,
+  type MovieFrameInventory,
+  type MovieLaunch,
+  movieFramePath,
+  readMovieLaunch,
+} from './movie.js';
 import { type ProcessOptions, ProcessSupervisor } from './process.js';
 import { type ScenarioDefinition } from './protocol.js';
 
@@ -75,7 +82,9 @@ async function runRender(
   const signal: AbortSignal = AbortSignal.any([context.signal, deadline.signal]);
   let timedOut: boolean = false;
   let rejectAbort: (error: CappyAdapterError) => void = (): void => undefined;
-  const aborted: Promise<never> = new Promise<never>((_, reject: (error: CappyAdapterError) => void): void => { rejectAbort = reject; });
+  const aborted: Promise<never> = new Promise<never>((_, reject: (error: CappyAdapterError) => void): void => {
+    rejectAbort = reject;
+  });
 
   function abortError(): CappyAdapterError {
     return timedOut ? timeoutError(timeoutMs, 'offline render') : cancelledError();
@@ -93,7 +102,9 @@ async function runRender(
     if (signal.aborted) throw abortError();
     context.started({ frame: 0 });
     const outcome: OfflineRenderOutput | void = await renderer.render({
-      scenario: request, movie, signal,
+      scenario: request,
+      movie,
+      signal,
       framePath: (frame: number): string => movieFramePath(movie.directory, frame),
       run: (command: string, args?: readonly string[], options?: RenderProcessOptions): Promise<string> => {
         const running: Promise<string> = signal.aborted

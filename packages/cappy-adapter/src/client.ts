@@ -188,7 +188,10 @@ export class CappyAdapter {
     const Socket = this.options.WebSocket ?? (globalThis as { WebSocket?: WebSocketConstructor }).WebSocket;
     if (typeof Socket !== 'function') {
       return Promise.reject(
-        new CappyAdapterError('WEBSOCKET_UNAVAILABLE', 'no WebSocket class: use Node.js 22 or later, or pass the ws package as options.WebSocket'),
+        new CappyAdapterError(
+          'WEBSOCKET_UNAVAILABLE',
+          'no WebSocket class: use Node.js 22 or later, or pass the ws package as options.WebSocket',
+        ),
       );
     }
     return new Promise<Welcome>((resolve, reject) => {
@@ -217,7 +220,8 @@ export class CappyAdapter {
         });
       });
       socket.addEventListener('error', (event: { error?: unknown; message?: unknown }) => {
-        const detail = event?.error instanceof Error ? event.error.message : typeof event?.message === 'string' ? event.message : 'socket error';
+        const detail =
+          event?.error instanceof Error ? event.error.message : typeof event?.message === 'string' ? event.message : 'socket error';
         settle(() => reject(new CappyAdapterError('CONNECTION_FAILED', `could not connect to Cappy: ${detail}`)));
       });
       socket.addEventListener('close', () => {
@@ -477,7 +481,11 @@ export class CappyAdapter {
     void this.run(active, () => operation.stop?.(active.context), 'STOP_FAILED');
   }
 
-  private async run(active: Active, call: () => Promise<OperationResult | void> | OperationResult | void, fallbackCode: string): Promise<void> {
+  private async run(
+    active: Active,
+    call: () => Promise<OperationResult | void> | OperationResult | void,
+    fallbackCode: string,
+  ): Promise<void> {
     try {
       const outcome = await call();
       if (isOperationResult(outcome)) active.context.completed(outcome.result, outcome.replay, outcome.fields);
@@ -538,7 +546,11 @@ export class CappyAdapter {
       },
       failed: (code, message) => {
         if (!live()) return false;
-        this.fail(active.op, code.length === 0 || code.length > MAX_FAILURE_CODE_LENGTH ? 'OPERATION_FAILED' : code, message.slice(0, 2000));
+        this.fail(
+          active.op,
+          code.length === 0 || code.length > MAX_FAILURE_CODE_LENGTH ? 'OPERATION_FAILED' : code,
+          message.slice(0, 2000),
+        );
         void this.finish(active, 'failed');
         return true;
       },

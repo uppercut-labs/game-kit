@@ -165,18 +165,38 @@ export interface Welcome {
 
 /** The fields Cappy accepts on a scenario and on a parameter spec. It refuses the whole scenario list for any other. */
 const SCENARIO_FIELDS = {
-  id: true, name: true, parameters: true, requiredCapabilities: true, metadata: true,
+  id: true,
+  name: true,
+  parameters: true,
+  requiredCapabilities: true,
+  metadata: true,
 } as const satisfies Readonly<Record<keyof ScenarioDefinition, true>>;
 const PARAMETER_FIELDS = {
-  type: true, description: true, required: true, default: true, enum: true, minimum: true, maximum: true,
+  type: true,
+  description: true,
+  required: true,
+  default: true,
+  enum: true,
+  minimum: true,
+  maximum: true,
 } as const satisfies Readonly<Record<keyof ScenarioParameterSpec, true>>;
 const PARAMETER_TYPES = {
-  string: true, number: true, integer: true, boolean: true,
+  string: true,
+  number: true,
+  integer: true,
+  boolean: true,
 } as const satisfies Readonly<Record<ParameterType, true>>;
 
 function checkParameterFields(scenarioId: string, name: string, spec: unknown): void {
-  if (typeof spec !== 'object' || spec === null || Array.isArray(spec) ||
-      !Object.hasOwn(spec, 'type') || !('type' in spec) || typeof spec.type !== 'string' || !Object.hasOwn(PARAMETER_TYPES, spec.type)) {
+  if (
+    typeof spec !== 'object' ||
+    spec === null ||
+    Array.isArray(spec) ||
+    !Object.hasOwn(spec, 'type') ||
+    !('type' in spec) ||
+    typeof spec.type !== 'string' ||
+    !Object.hasOwn(PARAMETER_TYPES, spec.type)
+  ) {
     throw new TypeError(`scenario "${scenarioId}" parameter "${name}" needs a type of string, number, integer or boolean`);
   }
   for (const field of Object.keys(spec)) {

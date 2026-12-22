@@ -21,7 +21,11 @@ export interface RunAdapterOptions extends Omit<CappyAdapterOptions, 'endpoint' 
  * launched through Cappy.
  */
 export async function runAdapter(options: RunAdapterOptions): Promise<number> {
-  const log: (line: string) => void = options.log ?? ((line: string): void => { process.stderr.write(`${line}\n`); });
+  const log: (line: string) => void =
+    options.log ??
+    ((line: string): void => {
+      process.stderr.write(`${line}\n`);
+    });
   let adapter: CappyAdapter | undefined;
   let exitCode: 0 | 1 | 2 = 0;
   function stop(): void {
@@ -40,7 +44,8 @@ export async function runAdapter(options: RunAdapterOptions): Promise<number> {
       adapter = new CappyAdapter({
         ...options,
         ...launch,
-        onControllerError: options.onControllerError ??
+        onControllerError:
+          options.onControllerError ??
           ((error: { code: string; message: string; op?: string }): void =>
             log(`${options.adapter.name}: Cappy reports ${error.code}: ${error.message}`)),
       });

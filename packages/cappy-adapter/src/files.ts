@@ -83,11 +83,7 @@ function resumeCursor(cursor: Cursor, stats: Stats): FilePosition {
  * Deliver complete LF or CRLF lines in order. A later-created, truncated or replaced file starts at zero.
  * Polling observes snapshots: a truncate-and-regrow between polls on the same file can be indistinguishable from an append.
  */
-export function followLines(
-  path: string,
-  onLine: (line: string) => void,
-  options: FollowLinesOptions = {},
-): LineFollower {
+export function followLines(path: string, onLine: (line: string) => void, options: FollowLinesOptions = {}): LineFollower {
   const intervalMs: number = options.intervalMs ?? 50;
   if (!Number.isFinite(intervalMs) || intervalMs <= 0) {
     throw new RangeError(`intervalMs must be a positive number, got ${String(intervalMs)}`);

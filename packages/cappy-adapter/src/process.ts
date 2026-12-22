@@ -70,7 +70,9 @@ type ProcessSettlement = {
 
 function settlement(): ProcessSettlement {
   let settle: (info: ExitInfo) => void = (): void => undefined;
-  const finished: Promise<ExitInfo> = new Promise((resolve: (info: ExitInfo) => void): void => { settle = resolve; });
+  const finished: Promise<ExitInfo> = new Promise((resolve: (info: ExitInfo) => void): void => {
+    settle = resolve;
+  });
   return { finished, resolve: settle };
 }
 
@@ -146,12 +148,16 @@ export class ProcessSupervisor {
     function requestStop(initial: NodeJS.Signals, issue?: CappyAdapterError): void {
       if (stopping !== undefined || pid === undefined) return;
       interrupted = issue;
-      const onForce: () => void = (): void => { forcedBy = initial; };
-      stopping = stopOwnedTree({ pid, platform, rootExited: (): boolean => rootExited, onForce }, initial, graceMs).catch((error: unknown): void => {
-        cleanupFailed = error instanceof ProcessTreeError ? error : new ProcessTreeError(error);
-        // Surface a cleanup refusal even if the OS declined to deliver a signal.
-        raw.resolve({ code: null, signal: null });
-      });
+      const onForce: () => void = (): void => {
+        forcedBy = initial;
+      };
+      stopping = stopOwnedTree({ pid, platform, rootExited: (): boolean => rootExited, onForce }, initial, graceMs).catch(
+        (error: unknown): void => {
+          cleanupFailed = error instanceof ProcessTreeError ? error : new ProcessTreeError(error);
+          // Surface a cleanup refusal even if the OS declined to deliver a signal.
+          raw.resolve({ code: null, signal: null });
+        },
+      );
     }
 
     function abort(): void {
@@ -185,8 +191,11 @@ export class ProcessSupervisor {
       return error === undefined ? info : { ...info, error };
     });
     let managed: ManagedProcess = {
-      child, output,
-      exit: exit.finally((): void => { this.running.delete(managed); }),
+      child,
+      output,
+      exit: exit.finally((): void => {
+        this.running.delete(managed);
+      }),
     };
     this.running.set(managed, { managed, stop: requestStop });
     return managed;

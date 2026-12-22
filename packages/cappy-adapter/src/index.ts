@@ -43,13 +43,7 @@ export {
   type OfflineRenderer,
   type OfflineRendererOptions,
 } from './offline-renderer.js';
-export {
-  type ExitInfo,
-  type ManagedProcess,
-  ProcessExitError,
-  type ProcessOptions,
-  ProcessSupervisor,
-} from './process.js';
+export { type ExitInfo, type ManagedProcess, ProcessExitError, type ProcessOptions, ProcessSupervisor } from './process.js';
 export {
   type AdapterMessage,
   assertValidRegistry,
