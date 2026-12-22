@@ -13,7 +13,7 @@ export type RunAdapterOptions = Omit<CappyAdapterOptions, 'endpoint' | 'token'> 
   /** Where diagnostics go. Defaults to a line on stderr. */
   log?(line: string): void;
   /** Stop on SIGINT and SIGTERM. Defaults to true. */
-  handleSignals?: boolean;
+  shouldHandleSignals?: boolean;
 };
 
 /**
@@ -52,7 +52,7 @@ export async function runAdapter(options: RunAdapterOptions): Promise<number> {
           ((error: { code: string; message: string; op?: string }): void =>
             log(`${options.adapter.name}: Cappy reports ${error.code}: ${error.message}`)),
       });
-      if (options.handleSignals !== false) {
+      if (options.shouldHandleSignals !== false) {
         process.once('SIGINT', stop);
         process.once('SIGTERM', stop);
       }

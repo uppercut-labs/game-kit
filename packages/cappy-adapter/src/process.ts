@@ -13,7 +13,7 @@ export type ProcessOptions = {
   /** `both` keeps stdout and stderr in one ring; `stderr` ignores stdout. Defaults to `both`. */
   capture?: 'both' | 'stderr';
   /** Hide the console window on Windows. Defaults to true. */
-  windowsHide?: boolean;
+  shouldHideWindow?: boolean;
   /** Maximum time to drain the output after process exit. Defaults to 250 ms. */
   drainMs?: number;
   /** Optional whole-operation deadline. Elapsed milliseconds from spawn, not an idle timeout. */
@@ -131,7 +131,7 @@ export class ProcessSupervisor {
       env: options.env,
       detached: platform !== 'win32', // An isolated POSIX process group for descendant shutdown.
       stdio: ['ignore', options.capture === 'stderr' ? 'ignore' : 'pipe', 'pipe'],
-      windowsHide: options.windowsHide ?? true,
+      windowsHide: options.shouldHideWindow ?? true,
     });
     child.stdout?.on('data', (chunk: Buffer): void => output.push(chunk));
     child.stderr?.on('data', (chunk: Buffer): void => output.push(chunk));

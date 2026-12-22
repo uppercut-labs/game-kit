@@ -2,7 +2,7 @@ import { assertNever } from './assert-never.js';
 import { parseControllerPacket } from './controller-packet.js';
 import { detach } from './detach.js';
 import { CappyAdapterError, CappyRejectedError, failureCode, failureMessage } from './errors.js';
-import { ERROR_CODES, EVENT_NAME, MAX_FAILURE_CODE_LENGTH, OPERATION_ID, PROTOCOL_VERSION, assertValidRegistry } from './protocol.js';
+import { ERROR_CODES, EVENT_NAME_PATTERN, MAX_FAILURE_CODE_LENGTH, OPERATION_ID_PATTERN, PROTOCOL_VERSION, assertValidRegistry } from './protocol.js';
 import type {
   AdapterMessage,
   ControllerMessage,
@@ -383,7 +383,7 @@ export class CappyAdapter {
   }
 
   private begin(op: string): Active | undefined {
-    if (typeof op !== 'string' || !OPERATION_ID.test(op)) return undefined;
+    if (typeof op !== 'string' || !OPERATION_ID_PATTERN.test(op)) return undefined;
     if (this.active !== undefined) {
       this.fail(op, ERROR_CODES.OPERATION_BUSY, 'another operation is active');
       return undefined;
@@ -542,7 +542,7 @@ export class CappyAdapter {
         payload?: unknown,
         options?: { readonly durationMs?: number; readonly fields?: ExtensionFields },
       ): boolean => {
-        if (!EVENT_NAME.test(name)) throw new TypeError(`event name "${name}" is not one Cappy accepts`);
+        if (!EVENT_NAME_PATTERN.test(name)) throw new TypeError(`event name "${name}" is not one Cappy accepts`);
         if (typeof t !== 'number' || !Number.isFinite(t)) throw new TypeError(`event time must be a finite number, got ${String(t)}`);
         if (!live()) return false;
         this.send({

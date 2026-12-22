@@ -1,7 +1,7 @@
 import {
   MAX_INLINE_REPLAY_BYTES,
   MAX_MESSAGE_BYTES,
-  OPERATION_ID,
+  OPERATION_ID_PATTERN,
   type ControllerMessage,
   type Identity,
   type ParameterValue,
@@ -26,7 +26,7 @@ function hasOnly(fields: Fields, names: readonly string[]): boolean {
 }
 
 function isOp(value: unknown): value is string {
-  return typeof value === 'string' && OPERATION_ID.test(value);
+  return typeof value === 'string' && OPERATION_ID_PATTERN.test(value);
 }
 
 function isParameters(value: unknown): value is Readonly<Record<string, ParameterValue>> {

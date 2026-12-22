@@ -220,10 +220,10 @@ const SCENARIO_ID: RegExp = /^[a-z0-9][a-z0-9_.-]{0,127}$/;
 const PARAMETER_NAME: RegExp = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /** The pattern Cappy requires of operation ids. */
-export const OPERATION_ID: RegExp = /^[A-Za-z0-9_-]{1,64}$/;
+export const OPERATION_ID_PATTERN: RegExp = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** The pattern Cappy requires of event names. */
-export const EVENT_NAME: RegExp = /^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/;
+export const EVENT_NAME_PATTERN: RegExp = /^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/;
 
 /**
  * Checks a hello's capabilities and a scenario registry against the patterns Cappy enforces, so a bad registry fails

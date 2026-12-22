@@ -110,7 +110,7 @@ describe('supervised tree lifetime', { timeout: STOP_MS * 2 + 5_000 }, (): void 
         adapter: { name: 'test-adapter', version: '1' },
         game: { id: 'test-game' },
         supervisor,
-        handleSignals: false,
+        shouldHandleSignals: false,
         scenarios: [{ id: 'demo', name: 'Demo' }],
         handler: {
           prepareScenario(): Operation {
@@ -170,7 +170,7 @@ describe('supervised tree lifetime', { timeout: STOP_MS * 2 + 5_000 }, (): void 
       let controller: FakeController = await connectController();
       const session: Promise<number> = runAdapter({
         env: { [ENDPOINT_ENV]: controller.endpoint, [TOKEN_ENV]: controller.token },
-        adapter: { name: 'test-adapter', version: '1' }, game: { id: 'test-game' }, handler: {}, supervisor, handleSignals: false,
+        adapter: { name: 'test-adapter', version: '1' }, game: { id: 'test-game' }, handler: {}, supervisor, shouldHandleSignals: false,
       });
       await controller.waitFor((message): boolean => message.type === 'scenarios');
       controller.hangUp();
