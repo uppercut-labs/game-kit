@@ -215,9 +215,108 @@ process.exit(await runAdapter({ adapter, game, ...offline }));
 | `movieFrameName(n)`, `movieFramePath(dir, n)`, `countMovieFrames(dir)`, `frameTimeMs(n, fps)` | Frame file names, the frames in a folder, and a frame's presented time |
 | `FRAME_RATE_ENV`, `MOVIE_AUDIO_NAME` | `CAPPY_FRAME_RATE` and `frame.wav` |
 | `ERROR_CODES`, `PROTOCOL_VERSION`, `ENDPOINT_ENV`, `TOKEN_ENV`, limits | The codes Cappy and adapters use, and the protocol's constants |
+| `EVENT_NAME_PATTERN`, `OPERATION_ID_PATTERN` | The patterns Cappy requires of event names and operation ids |
 | `assertValidRegistry` | The check the constructor runs on capabilities and scenarios |
 
 The message types (`AdapterMessage`, `ControllerMessage`, `ScenarioDefinition`, `ReplayHandoff` and the rest) are exported too.
+
+## Moving from 1.x to 2.0
+
+2.0 changes four names and the types. The wire protocol, exit codes, timings and process stopping are the same as in 1.1.2.
+
+### Renamed
+
+| 1.x | 2.0 |
+| --- | --- |
+| `import { EVENT_NAME } from '@uppercut-labs/cappy-adapter';` | `import { EVENT_NAME_PATTERN } from '@uppercut-labs/cappy-adapter';` |
+| `OPERATION_ID.test(op)` | `OPERATION_ID_PATTERN.test(op)` |
+| `supervisor.run(command, args, { windowsHide: false })` | `supervisor.run(command, args, { shouldHideWindow: false })` |
+| `runAdapter({ adapter, game, handler, handleSignals: false })` | `runAdapter({ adapter, game, handler, shouldHandleSignals: false })` |
+
+The old names are gone. An old import fails when the module loads, and TypeScript reports an old option name in an object literal. In plain JavaScript, `runAdapter` and the process supervisor throw a `TypeError` that gives the new option name.
+
+### Data is read-only
+
+Options, requests, results, scenario definitions, replay handoffs and protocol messages can no longer be written to after they are made. Build each value in one expression, or copy it with the change.
+
+Options built a step at a time:
+
+```ts
+// 1.x
+const options: ProcessOptions = { ringChars: 2_000 };
+options.signal = context.signal;
+
+// 2.0
+const options: ProcessOptions = { ringChars: 2_000, signal: context.signal };
+```
+
+A result that sometimes carries a replay:
+
+```ts
+// 1.x
+const outcome: OperationResult = {};
+if (recorded !== undefined) outcome.replay = inlineReplay(recorded);
+
+// 2.0
+const outcome: OperationResult = recorded === undefined ? {} : { replay: inlineReplay(recorded) };
+```
+
+Adding to what a result reports, or changing a scenario definition:
+
+```ts
+// 1.x
+if (outcome.result !== undefined) outcome.result['frames'] = frames;
+scenario.name = 'Boss intro';
+
+// 2.0
+const counted: OperationResult = { ...outcome, result: { ...outcome.result, frames } };
+const renamed: ScenarioDefinition = { ...scenario, name: 'Boss intro' };
+```
+
+The lists inside messages (`HelloMessage.capabilities`, the `scenarios` of the registry message) are read-only too:
+
+```ts
+// 1.x
+const names: string[] = hello.capabilities;
+
+// 2.0
+const names: string[] = [...hello.capabilities];
+```
+
+`log` and `onControllerError` are now read-only function properties instead of methods. Give them when the options are made. A callback that declares a narrower parameter type than the option's no longer type checks.
+
+```ts
+// 1.x
+options.onControllerError = report;
+
+// 2.0
+const reporting: CappyAdapterOptions = { ...options, onControllerError: report };
+```
+
+Where code really has to fill a value in over several steps, give it a writable type of its own and pass it on when it is ready:
+
+```ts
+type Draft<T> = { -readonly [Key in keyof T]: T[Key] };
+
+const draft: Draft<ProcessOptions> = {};
+draft.cwd = folder;
+```
+
+### Data types are type aliases
+
+The data types that were interfaces (the options, requests, results, scenario, replay, message and launch types) are now type aliases. `extends` and `implements` work as before. Adding members by declaration merging no longer compiles. `AdapterHandler`, `Operation`, `OperationContext`, `LineFollower` and `WebSocketLike` stay interfaces.
+
+```ts
+// 1.x
+declare module '@uppercut-labs/cappy-adapter' {
+  interface ProcessOptions {
+    label?: string;
+  }
+}
+
+// 2.0
+type LabelledProcessOptions = ProcessOptions & { readonly label?: string };
+```
 
 ## Notes
 
@@ -233,7 +332,10 @@ From the repository root:
 ```sh
 npm install
 npm run check
+npm run check -w @uppercut-labs/cappy-adapter
 ```
+
+`npm run check` builds every package, type checks this one's read-only types and runs all the tests. The second command adds this package's format check and lint.
 
 The tests need no display, game or hardware: they start a loopback WebSocket server and short Node child processes.
 

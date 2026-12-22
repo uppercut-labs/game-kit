@@ -1,21 +1,29 @@
 import { assertNever } from './assert-never.js';
 import { parseControllerPacket } from './controller-packet.js';
+import { detach } from './detach.js';
 import { CappyAdapterError, CappyRejectedError, failureCode, failureMessage } from './errors.js';
 import {
-  type AdapterMessage,
-  type ControllerMessage,
   ERROR_CODES,
-  EVENT_NAME,
-  type Identity,
+  EVENT_NAME_PATTERN,
   MAX_FAILURE_CODE_LENGTH,
-  OPERATION_ID,
+  OPERATION_ID_PATTERN,
   PROTOCOL_VERSION,
-  type ParameterValue,
-  type Presentation,
-  type ReplayHandoff,
-  type ScenarioDefinition,
-  type Welcome,
   assertValidRegistry,
+} from './protocol.js';
+import type {
+  AdapterMessage,
+  ControllerMessage,
+  HandshakeMessage,
+  Identity,
+  ParameterValue,
+  PrepareReplayMessage,
+  PrepareScenarioMessage,
+  Presentation,
+  RecordStartMessage,
+  ReplayHandoff,
+  RequestMessage,
+  ScenarioDefinition,
+  Welcome,
 } from './protocol.js';
 import { readReplayHandoff } from './replay.js';
 
@@ -24,12 +32,14 @@ export interface WebSocketLike {
   readonly readyState: number;
   send(data: string): void;
   close(): void;
+  // The DOM's WebSocket and the ws package type their events differently; only `any` lets both fit this interface.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   addEventListener(type: 'open' | 'close' | 'error' | 'message', listener: (event: any) => void): void;
 }
 
 export type WebSocketConstructor = new (url: string) => WebSocketLike;
 
-const OPEN = 1;
+const OPEN: 1 = 1;
 
 /** Why an operation ended, as passed to `dispose`. */
 export type DisposeReason = 'completed' | 'failed' | 'cancelled' | 'disconnected';
@@ -42,13 +52,13 @@ export type DisposeReason = 'completed' | 'failed' | 'cancelled' | 'disconnected
 export type ExtensionFields = Readonly<Record<string, unknown>>;
 
 /** What a finished operation reports in `completed`. */
-export interface OperationResult {
-  result?: Record<string, unknown>;
+export type OperationResult = {
+  readonly result?: Readonly<Record<string, unknown>>;
   /** The replay payload of a freeform recording. See `inlineReplay` and `fileReplay`. */
-  replay?: ReplayHandoff;
+  readonly replay?: ReplayHandoff;
   /** Extension fields for the `completed` message. */
-  fields?: ExtensionFields;
-}
+  readonly fields?: ExtensionFields;
+};
 
 /** What a handler uses to report on the operation it is running. Every method does nothing once the operation has ended. */
 export interface OperationContext {
@@ -63,7 +73,7 @@ export interface OperationContext {
    */
   event(name: string, t: number, payload?: unknown, options?: { durationMs?: number; fields?: ExtensionFields }): boolean;
   /** Ends the operation as completed. Sends `started` first when it was not sent, because Cappy never accepts a `completed` before it. */
-  completed(result?: Record<string, unknown>, replay?: ReplayHandoff, fields?: ExtensionFields): boolean;
+  completed(result?: Readonly<Record<string, unknown>>, replay?: ReplayHandoff, fields?: ExtensionFields): boolean;
   /** Ends the operation as failed. */
   failed(code: string, message: string): boolean;
 }
@@ -82,20 +92,20 @@ export interface Operation {
   dispose?(reason: DisposeReason): Promise<void> | void;
 }
 
-export interface ScenarioRequest {
-  op: string;
-  scenario: ScenarioDefinition;
-  parameters: Readonly<Record<string, ParameterValue>>;
-  presentation: Presentation | undefined;
-}
+export type ScenarioRequest = {
+  readonly op: string;
+  readonly scenario: ScenarioDefinition;
+  readonly parameters: Readonly<Record<string, ParameterValue>>;
+  readonly presentation: Presentation | undefined;
+};
 
-export interface ReplayRequest {
-  op: string;
+export type ReplayRequest = {
+  readonly op: string;
   /** The payload, with its SHA-256 (and size, for a file) already checked. */
-  bytes: Uint8Array;
-  handoff: ReplayHandoff;
-  presentation: Presentation | undefined;
-}
+  readonly bytes: Uint8Array;
+  readonly handoff: ReplayHandoff;
+  readonly presentation: Presentation | undefined;
+};
 
 /**
  * What a game supplies. Throw from `prepareScenario` or `prepareReplay` to refuse (a `CappyAdapterError` picks the
@@ -105,39 +115,43 @@ export interface AdapterHandler {
   /** Without it, `prepare_scenario` fails with `UNSUPPORTED_OPERATION`. */
   prepareScenario?(request: ScenarioRequest): Promise<Operation> | Operation;
   /** Starts a freeform recording. Call `context.started()`. Without it, or without the `freeform_recording` capability, `record_start` fails. */
-  startRecording?(request: { op: string }, context: OperationContext): Promise<Operation | void> | Operation | void;
+  startRecording?(request: { readonly op: string }, context: OperationContext): Promise<Operation | void> | Operation | void;
   /** Without it, `prepare_replay` fails with `REPLAY_UNSUPPORTED`. */
   prepareReplay?(request: ReplayRequest): Promise<Operation> | Operation;
 }
 
-export interface CappyAdapterOptions {
+export type CappyAdapterOptions = {
   /** The `CAPPY_ENDPOINT` URL. */
-  endpoint: string;
+  readonly endpoint: string;
   /** The `CAPPY_SESSION_TOKEN` value. */
-  token: string;
-  adapter: Identity;
-  game: { id: string; name?: string };
-  build?: string;
+  readonly token: string;
+  readonly adapter: Identity;
+  readonly game: { readonly id: string; readonly name?: string };
+  readonly build?: string;
   /** Capability names for the hello. Defaults to `scenarios`. */
-  capabilities?: readonly string[];
+  readonly capabilities?: readonly string[];
   /** The scenario registry, sent after the welcome and again on `list_scenarios`. */
-  scenarios?: readonly ScenarioDefinition[];
-  handler: AdapterHandler;
+  readonly scenarios?: readonly ScenarioDefinition[];
+  readonly handler: AdapterHandler;
   /** Defaults to `globalThis.WebSocket`. Pass the `ws` package's class on a Node without the global. */
-  WebSocket?: WebSocketConstructor;
+  readonly WebSocket?: WebSocketConstructor;
   /** How long to wait for the welcome. Defaults to 10 000 ms. */
-  handshakeTimeoutMs?: number;
+  readonly handshakeTimeoutMs?: number;
   /** Called for an `error` message from Cappy, which tells the adapter why it failed an operation. */
-  onControllerError?(error: { code: string; message: string; op?: string }): void;
-}
+  readonly onControllerError?: (error: { readonly code: string; readonly message: string; readonly op?: string }) => void;
+};
 
 type Phase = 'preparing' | 'ready' | 'running';
+/** What `startRecording` returns. */
+type HandlerStart = Promise<Operation | void> | Operation | void;
+/** What `start` and `stop` return. */
+type HandlerOutcome = Promise<OperationResult | void> | OperationResult | void;
 
 class Active {
-  readonly abort = new AbortController();
+  readonly abort: AbortController = new AbortController();
   readonly context: OperationContext;
   phase: Phase = 'preparing';
-  startedSent = false;
+  startedSent: boolean = false;
   operation: Operation | undefined;
 
   constructor(
@@ -148,7 +162,9 @@ class Active {
   }
 }
 
-const isOperationResult = (value: unknown): value is OperationResult => typeof value === 'object' && value !== null;
+function isOperationResult(value: unknown): value is OperationResult {
+  return typeof value === 'object' && value !== null;
+}
 
 /**
  * A game adapter's connection to Cappy, protocol version 1. It does the handshake, answers the heartbeat, keeps the
@@ -163,18 +179,18 @@ export class CappyAdapter {
   private readonly scenarios: readonly ScenarioDefinition[];
   private readonly capabilities: readonly string[];
   private socket: WebSocketLike | undefined;
-  private welcomed = false;
+  private welcomed: boolean = false;
   private active: Active | undefined;
   /** The operation that ended last. Nothing more is sent about it. */
   private endedOp: string | undefined;
-  private resolveClosed: () => void = () => undefined;
+  private resolveClosed: () => void = (): void => undefined;
 
   constructor(options: CappyAdapterOptions) {
     this.options = options;
     this.scenarios = options.scenarios ?? [];
     this.capabilities = [...(options.capabilities ?? ['scenarios'])];
     assertValidRegistry(this.capabilities, this.scenarios);
-    this.closed = new Promise((resolve) => {
+    this.closed = new Promise<void>((resolve: () => void): void => {
       this.resolveClosed = resolve;
     });
   }
@@ -185,44 +201,55 @@ export class CappyAdapter {
    */
   connect(): Promise<Welcome> {
     if (this.socket !== undefined) return Promise.reject(new CappyAdapterError('ALREADY_CONNECTED', 'connect was already called'));
-    const Socket = this.options.WebSocket ?? (globalThis as { WebSocket?: WebSocketConstructor }).WebSocket;
+    const Socket: WebSocketConstructor | undefined =
+      this.options.WebSocket ?? (globalThis as { readonly WebSocket?: WebSocketConstructor }).WebSocket;
     if (typeof Socket !== 'function') {
       return Promise.reject(
-        new CappyAdapterError('WEBSOCKET_UNAVAILABLE', 'no WebSocket class: use Node.js 22 or later, or pass the ws package as options.WebSocket'),
+        new CappyAdapterError(
+          'WEBSOCKET_UNAVAILABLE',
+          'no WebSocket class: use Node.js 22 or later, or pass the ws package as options.WebSocket',
+        ),
       );
     }
-    return new Promise<Welcome>((resolve, reject) => {
-      const socket = new Socket(this.options.endpoint);
+    return new Promise<Welcome>((resolve: (welcome: Welcome) => void, reject: (error: CappyAdapterError) => void): void => {
+      let socket: WebSocketLike = new Socket(this.options.endpoint);
       this.socket = socket;
-      let settled = false;
-      const settle = (action: () => void): void => {
+      let settled: boolean = false;
+      function settle(action: () => void): void {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         action();
-      };
-      const timer = setTimeout(() => {
-        settle(() => reject(new CappyAdapterError('HANDSHAKE_TIMEOUT', 'Cappy did not answer the hello in time')));
+      }
+      const timer: ReturnType<typeof setTimeout> = setTimeout((): void => {
+        settle((): void => reject(new CappyAdapterError('HANDSHAKE_TIMEOUT', 'Cappy did not answer the hello in time')));
         this.dropSocket();
       }, this.options.handshakeTimeoutMs ?? 10_000);
 
-      socket.addEventListener('open', () => this.sendHello());
+      socket.addEventListener('open', (): void => this.sendHello());
       socket.addEventListener('message', (event: { data: unknown }): void => {
-        this.receive(event.data, (message: ControllerMessage): void => {
-          if (message.type === 'welcome') settle((): void => resolve({ protocol: message.protocol, controller: message.controller }));
-          else if (message.type === 'reject') {
-            settle((): void => reject(new CappyRejectedError(message.code, message.message)));
-            this.dropSocket();
+        this.receive(event.data, (message: HandshakeMessage): void => {
+          switch (message.type) {
+            case 'welcome':
+              settle((): void => resolve({ protocol: message.protocol, controller: message.controller }));
+              return;
+            case 'reject':
+              settle((): void => reject(new CappyRejectedError(message.code, message.message)));
+              this.dropSocket();
+              return;
+            default:
+              return assertNever(message);
           }
         });
       });
-      socket.addEventListener('error', (event: { error?: unknown; message?: unknown }) => {
-        const detail = event?.error instanceof Error ? event.error.message : typeof event?.message === 'string' ? event.message : 'socket error';
-        settle(() => reject(new CappyAdapterError('CONNECTION_FAILED', `could not connect to Cappy: ${detail}`)));
+      socket.addEventListener('error', (event: { error?: unknown; message?: unknown }): void => {
+        const detail: string =
+          event?.error instanceof Error ? event.error.message : typeof event?.message === 'string' ? event.message : 'socket error';
+        settle((): void => reject(new CappyAdapterError('CONNECTION_FAILED', `could not connect to Cappy: ${detail}`)));
       });
-      socket.addEventListener('close', () => {
-        settle(() => reject(new CappyAdapterError('CONNECTION_CLOSED', 'the connection closed before the welcome')));
-        void this.onClose();
+      socket.addEventListener('close', (): void => {
+        settle((): void => reject(new CappyAdapterError('CONNECTION_CLOSED', 'the connection closed before the welcome')));
+        detach(this.onClose());
       });
     });
   }
@@ -257,7 +284,10 @@ export class CappyAdapter {
   }
 
   private sendScenarios(): void {
-    this.send({ type: 'scenarios', scenarios: this.scenarios.map((scenario) => ({ ...scenario })) });
+    this.send({
+      type: 'scenarios',
+      scenarios: this.scenarios.map((scenario: ScenarioDefinition): ScenarioDefinition => ({ ...scenario })),
+    });
   }
 
   private fail(op: string, code: string, message: string): void {
@@ -265,14 +295,14 @@ export class CappyAdapter {
   }
 
   private async onClose(): Promise<void> {
-    const active = this.active;
+    const active: Active | undefined = this.active;
     if (active !== undefined) await this.finish(active, 'disconnected');
     this.resolveClosed();
   }
 
   // Messages from Cappy
 
-  private receive(data: unknown, onHandshake: (message: ControllerMessage) => void): void {
+  private receive(data: unknown, onHandshake: (message: HandshakeMessage) => void): void {
     const packet: ReturnType<typeof parseControllerPacket> = parseControllerPacket(data);
     if (packet.kind === 'invalid') {
       const current: Active | undefined = this.active;
@@ -280,7 +310,7 @@ export class CappyAdapter {
       // In v1 the adapter can reply only for an operation it can identify: `failed` ends the one the packet names, even
       // when the packet is the request that would have begun it. Without an op there is no legal reply. Cappy rejects an
       // adapter "error" message, and one sent during an operation fails that operation.
-      if (current !== undefined && current.op === packet.op) void this.failActive(current, code, packet.reason);
+      if (current !== undefined && current.op === packet.op) detach(this.failActive(current, code, packet.reason));
       else if (this.welcomed && packet.op !== undefined && packet.op !== this.endedOp) this.fail(packet.op, code, packet.reason);
       this.reportControllerIssue(code, packet.reason, packet.op);
       return;
@@ -331,7 +361,7 @@ export class CappyAdapter {
     }
   }
 
-  private dispatch(message: Exclude<ControllerMessage, { type: 'welcome' | 'reject' | 'ping' | 'error' }>): void {
+  private dispatch(message: RequestMessage): void {
     switch (message.type) {
       case 'list_scenarios':
         this.sendScenarios();
@@ -352,7 +382,7 @@ export class CappyAdapter {
         this.stopOperation(message.op);
         return;
       case 'cancel':
-        if (this.active?.op === message.op) void this.finish(this.active, 'cancelled');
+        if (this.active?.op === message.op) detach(this.finish(this.active, 'cancelled'));
         return;
       default:
         return assertNever(message);
@@ -360,64 +390,70 @@ export class CappyAdapter {
   }
 
   private begin(op: string): Active | undefined {
-    if (typeof op !== 'string' || !OPERATION_ID.test(op)) return undefined;
+    if (typeof op !== 'string' || !OPERATION_ID_PATTERN.test(op)) return undefined;
     if (this.active !== undefined) {
       this.fail(op, ERROR_CODES.OPERATION_BUSY, 'another operation is active');
       return undefined;
     }
-    this.active = new Active(op, (active) => this.contextFor(active));
+    this.active = new Active(op, (active: Active): OperationContext => this.contextFor(active));
     return this.active;
   }
 
-  private prepareScenario(message: Extract<ControllerMessage, { type: 'prepare_scenario' }>): void {
+  private prepareScenario(message: PrepareScenarioMessage): void {
     if (this.active !== undefined) {
       this.fail(message.op, ERROR_CODES.OPERATION_BUSY, 'another operation is active');
       return;
     }
-    const scenario = this.scenarios.find((candidate) => candidate.id === message.scenario);
+    const scenario: ScenarioDefinition | undefined = this.scenarios.find(
+      (candidate: ScenarioDefinition): boolean => candidate.id === message.scenario,
+    );
     if (scenario === undefined) {
       this.fail(message.op, ERROR_CODES.SCENARIO_NOT_FOUND, `unknown scenario "${message.scenario}"`);
       return;
     }
-    const handler = this.options.handler;
+    const handler: AdapterHandler = this.options.handler;
     if (handler.prepareScenario === undefined) {
       this.fail(message.op, ERROR_CODES.UNSUPPORTED_OPERATION, 'this adapter does not run scenarios');
       return;
     }
-    const active = this.begin(message.op);
+    const active: Active | undefined = this.begin(message.op);
     if (active === undefined) return;
-    const prepare = handler.prepareScenario.bind(handler);
-    void this.prepare(active, 'PREPARE_FAILED', () =>
-      prepare({ op: message.op, scenario, parameters: message.parameters ?? {}, presentation: message.presentation }),
+    const prepare: (request: ScenarioRequest) => Promise<Operation> | Operation = handler.prepareScenario.bind(handler);
+    detach(
+      this.prepare(active, 'PREPARE_FAILED', (): Promise<Operation> | Operation =>
+        prepare({ op: message.op, scenario, parameters: message.parameters ?? {}, presentation: message.presentation }),
+      ),
     );
   }
 
-  private prepareReplay(message: Extract<ControllerMessage, { type: 'prepare_replay' }>): void {
+  private prepareReplay(message: PrepareReplayMessage): void {
     if (this.active !== undefined) {
       this.fail(message.op, ERROR_CODES.OPERATION_BUSY, 'another operation is active');
       return;
     }
-    const handler = this.options.handler;
+    const handler: AdapterHandler = this.options.handler;
     if (handler.prepareReplay === undefined) {
       this.fail(message.op, ERROR_CODES.REPLAY_UNSUPPORTED, 'this adapter does not play replays');
       return;
     }
-    const active = this.begin(message.op);
+    const active: Active | undefined = this.begin(message.op);
     if (active === undefined) return;
-    const prepare = handler.prepareReplay.bind(handler);
-    void this.prepare(active, ERROR_CODES.REPLAY_UNSUPPORTED, async () =>
-      prepare({
-        op: message.op,
-        bytes: await readReplayHandoff(message.replay),
-        handoff: message.replay,
-        presentation: message.presentation,
-      }),
+    const prepare: (request: ReplayRequest) => Promise<Operation> | Operation = handler.prepareReplay.bind(handler);
+    detach(
+      this.prepare(active, ERROR_CODES.REPLAY_UNSUPPORTED, async (): Promise<Operation> =>
+        prepare({
+          op: message.op,
+          bytes: await readReplayHandoff(message.replay),
+          handoff: message.replay,
+          presentation: message.presentation,
+        }),
+      ),
     );
   }
 
   private async prepare(active: Active, fallbackCode: string, build: () => Promise<Operation> | Operation): Promise<void> {
     try {
-      const operation = (await build()) ?? {};
+      const operation: Operation = (await build()) ?? {};
       if (this.active !== active) {
         // Cancelled, or the connection dropped, while the handler was preparing.
         await this.dispose(operation, 'cancelled');
@@ -426,7 +462,7 @@ export class CappyAdapter {
       active.operation = operation;
       active.phase = 'ready';
       this.send({ type: 'ready', op: active.op });
-    } catch (error) {
+    } catch (error: unknown) {
       if (this.active === active) {
         this.fail(active.op, failureCode(error, fallbackCode), failureMessage(error));
         await this.finish(active, 'failed');
@@ -434,54 +470,56 @@ export class CappyAdapter {
     }
   }
 
-  private recordStart(message: Extract<ControllerMessage, { type: 'record_start' }>): void {
+  private recordStart(message: RecordStartMessage): void {
     if (this.active !== undefined) {
       this.fail(message.op, ERROR_CODES.OPERATION_BUSY, 'another operation is active');
       return;
     }
-    const handler = this.options.handler;
+    const handler: AdapterHandler = this.options.handler;
     if (handler.startRecording === undefined || !this.capabilities.includes('freeform_recording')) {
       this.fail(message.op, ERROR_CODES.UNSUPPORTED_OPERATION, 'this adapter does not support freeform_recording');
       return;
     }
-    const active = this.begin(message.op);
+    const active: Active | undefined = this.begin(message.op);
     if (active === undefined) return;
     active.phase = 'running';
-    const startRecording = handler.startRecording.bind(handler);
-    void (async () => {
-      try {
-        const operation = (await startRecording({ op: message.op }, active.context)) ?? {};
-        if (this.active !== active) await this.dispose(operation, 'cancelled');
-        else active.operation = operation;
-      } catch (error) {
-        await this.failActive(active, failureCode(error, 'RECORD_FAILED'), failureMessage(error));
-      }
-    })();
+    const startRecording: NonNullable<AdapterHandler['startRecording']> = handler.startRecording.bind(handler);
+    detach(this.record(active, (): HandlerStart => startRecording({ op: message.op }, active.context)));
+  }
+
+  private async record(active: Active, call: () => HandlerStart): Promise<void> {
+    try {
+      const operation: Operation = (await call()) ?? {};
+      if (this.active !== active) await this.dispose(operation, 'cancelled');
+      else active.operation = operation;
+    } catch (error: unknown) {
+      await this.failActive(active, failureCode(error, 'RECORD_FAILED'), failureMessage(error));
+    }
   }
 
   private startOperation(op: string): void {
-    const active = this.active;
-    const operation = active?.operation;
+    const active: Active | undefined = this.active;
+    const operation: Operation | undefined = active?.operation;
     if (active === undefined || active.op !== op || active.phase !== 'ready' || operation?.start === undefined) {
       this.fail(op, ERROR_CODES.PROTOCOL_OUT_OF_STATE, 'no prepared operation matches start');
       return;
     }
     active.phase = 'running';
-    void this.run(active, () => operation.start?.(active.context), 'OPERATION_FAILED');
+    detach(this.run(active, (): HandlerOutcome => operation.start?.(active.context), 'OPERATION_FAILED'));
   }
 
   private stopOperation(op: string): void {
-    const active = this.active;
-    const operation = active?.operation;
+    const active: Active | undefined = this.active;
+    const operation: Operation | undefined = active?.operation;
     if (active === undefined || active.op !== op || active.phase !== 'running' || operation?.stop === undefined) return;
-    void this.run(active, () => operation.stop?.(active.context), 'STOP_FAILED');
+    detach(this.run(active, (): HandlerOutcome => operation.stop?.(active.context), 'STOP_FAILED'));
   }
 
-  private async run(active: Active, call: () => Promise<OperationResult | void> | OperationResult | void, fallbackCode: string): Promise<void> {
+  private async run(active: Active, call: () => HandlerOutcome, fallbackCode: string): Promise<void> {
     try {
-      const outcome = await call();
+      const outcome: OperationResult | void = await call();
       if (isOperationResult(outcome)) active.context.completed(outcome.result, outcome.replay, outcome.fields);
-    } catch (error) {
+    } catch (error: unknown) {
       await this.failActive(active, failureCode(error, fallbackCode), failureMessage(error));
     }
   }
@@ -495,18 +533,23 @@ export class CappyAdapter {
   // Operation state
 
   private contextFor(active: Active): OperationContext {
-    const live = (): boolean => this.active === active;
+    const live: () => boolean = (): boolean => this.active === active;
     return {
       op: active.op,
       signal: active.abort.signal,
-      started: (fields) => {
+      started: (fields?: ExtensionFields): boolean => {
         if (!live() || active.startedSent) return false;
         active.startedSent = true;
-        this.send({ ...fields, type: 'started', op: active.op } as AdapterMessage);
+        this.send({ ...fields, type: 'started', op: active.op });
         return true;
       },
-      event: (name, t, payload, options) => {
-        if (!EVENT_NAME.test(name)) throw new TypeError(`event name "${name}" is not one Cappy accepts`);
+      event: (
+        name: string,
+        t: number,
+        payload?: unknown,
+        options?: { readonly durationMs?: number; readonly fields?: ExtensionFields },
+      ): boolean => {
+        if (!EVENT_NAME_PATTERN.test(name)) throw new TypeError(`event name "${name}" is not one Cappy accepts`);
         if (typeof t !== 'number' || !Number.isFinite(t)) throw new TypeError(`event time must be a finite number, got ${String(t)}`);
         if (!live()) return false;
         this.send({
@@ -517,10 +560,10 @@ export class CappyAdapter {
           event: name,
           ...(options?.durationMs === undefined ? {} : { durationMs: Math.max(0, options.durationMs) }),
           ...(payload === undefined ? {} : { payload }),
-        } as AdapterMessage);
+        });
         return true;
       },
-      completed: (result, replay, fields) => {
+      completed: (result?: Readonly<Record<string, unknown>>, replay?: ReplayHandoff, fields?: ExtensionFields): boolean => {
         if (!live()) return false;
         if (!active.startedSent) {
           active.startedSent = true;
@@ -532,14 +575,18 @@ export class CappyAdapter {
           op: active.op,
           ...(result === undefined ? {} : { result }),
           ...(replay === undefined ? {} : { replay }),
-        } as AdapterMessage);
-        void this.finish(active, 'completed');
+        });
+        detach(this.finish(active, 'completed'));
         return true;
       },
-      failed: (code, message) => {
+      failed: (code: string, message: string): boolean => {
         if (!live()) return false;
-        this.fail(active.op, code.length === 0 || code.length > MAX_FAILURE_CODE_LENGTH ? 'OPERATION_FAILED' : code, message.slice(0, 2000));
-        void this.finish(active, 'failed');
+        this.fail(
+          active.op,
+          code.length === 0 || code.length > MAX_FAILURE_CODE_LENGTH ? 'OPERATION_FAILED' : code,
+          message.slice(0, 2000),
+        );
+        detach(this.finish(active, 'failed'));
         return true;
       },
     };
@@ -549,7 +596,7 @@ export class CappyAdapter {
     if (this.active === active) this.active = undefined;
     this.endedOp = active.op;
     if (!active.abort.signal.aborted) active.abort.abort();
-    const operation = active.operation;
+    const operation: Operation | undefined = active.operation;
     active.operation = undefined;
     if (operation !== undefined) await this.dispose(operation, reason);
   }

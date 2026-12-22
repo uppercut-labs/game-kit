@@ -1,8 +1,9 @@
 import { assertNever } from './assert-never.js';
-import { type ExtensionFields, type OperationContext, type OperationResult } from './client.js';
+import type { ExtensionFields, OperationContext, OperationResult } from './client.js';
 import { armDeadline, cancelledError, checkDelay, timeoutError } from './deadline.js';
 import { CappyAdapterError } from './errors.js';
-import { type FollowLinesOptions, type LineFollower, followLines } from './files.js';
+import { followLines } from './files.js';
+import type { FollowLinesOptions, LineFollower } from './files.js';
 import { ERROR_CODES } from './protocol.js';
 
 export type LogMatch = {
@@ -88,15 +89,18 @@ export async function followOperationLog(context: OperationContext, options: Fol
   checkDelay(options.startTimeoutMs, 'startTimeoutMs');
   checkDelay(wholeMs, 'timeoutMs');
   if (options.intervalMs !== undefined) checkDelay(options.intervalMs, 'intervalMs');
-  if (!options.markers.some((rule: LogMarker): boolean => rule.kind === 'start') ||
-      !options.markers.some((rule: LogMarker): boolean => rule.kind === 'complete')) {
+  if (
+    !options.markers.some((rule: LogMarker): boolean => rule.kind === 'start') ||
+    !options.markers.some((rule: LogMarker): boolean => rule.kind === 'complete')
+  ) {
     throw new TypeError('a log operation requires a start marker and a complete marker');
   }
 
   return new Promise<void>((resolve: () => void, reject: (error: unknown) => void): void => {
     let state: State = { kind: 'waiting' };
-    let rules: readonly LogMarker[] = options.markers.map((marker: LogMarker): LogMarker => ({
-      ...marker, pattern: new RegExp(marker.pattern.source, marker.pattern.flags),
+    const rules: readonly LogMarker[] = options.markers.map((marker: LogMarker): LogMarker => ({
+      ...marker,
+      pattern: new RegExp(marker.pattern.source, marker.pattern.flags),
     }));
     let follower: LineFollower | undefined;
     let disarmStart: () => void = (): void => undefined;
@@ -121,7 +125,7 @@ export async function followOperationLog(context: OperationContext, options: Fol
       disarmStart();
       disarmWhole();
       context.signal.removeEventListener('abort', abort);
-      void finalize(terminal).then(resolve, reject);
+      finalize(terminal).then(resolve, reject);
     }
 
     function fail(error: unknown): void {
@@ -174,7 +178,7 @@ export async function followOperationLog(context: OperationContext, options: Fol
     }
 
     // Subscribe once; an abandoned writer rejection must not become an unhandled rejection.
-    if (options.writerDone !== undefined) void options.writerDone.then(writerExited).catch(fail);
+    if (options.writerDone !== undefined) options.writerDone.then(writerExited).catch(fail);
     if (context.signal.aborted) {
       abort();
       return;
@@ -185,7 +189,9 @@ export async function followOperationLog(context: OperationContext, options: Fol
       onError: fail,
     });
     context.signal.addEventListener('abort', abort, { once: true });
-    disarmStart = armDeadline(options.startTimeoutMs, (): void => fail(timeoutError(options.startTimeoutMs, 'waiting for the start marker')));
+    disarmStart = armDeadline(options.startTimeoutMs, (): void =>
+      fail(timeoutError(options.startTimeoutMs, 'waiting for the start marker')),
+    );
     disarmWhole = armDeadline(wholeMs, (): void => fail(timeoutError(wholeMs, 'log operation')));
   });
 }

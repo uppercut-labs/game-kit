@@ -1,18 +1,21 @@
-import { CappyAdapter, type CappyAdapterOptions } from './client.js';
-import { type LaunchEnvironment, readLaunchEnvironment } from './env.js';
+import { CappyAdapter } from './client.js';
+import type { CappyAdapterOptions } from './client.js';
+import { readLaunchEnvironment } from './env.js';
+import type { LaunchEnvironment } from './env.js';
 import { failureMessage } from './errors.js';
-import { type ProcessSupervisor } from './process.js';
+import type { ProcessSupervisor } from './process.js';
+import { refuseRenamedOption } from './renamed-option.js';
 
-export interface RunAdapterOptions extends Omit<CappyAdapterOptions, 'endpoint' | 'token'> {
+export type RunAdapterOptions = Omit<CappyAdapterOptions, 'endpoint' | 'token'> & {
   /** Where to read `CAPPY_ENDPOINT` and `CAPPY_SESSION_TOKEN`. Defaults to `process.env`. */
-  env?: NodeJS.ProcessEnv;
+  readonly env?: NodeJS.ProcessEnv;
   /** Processes to stop when the connection ends. */
-  supervisor?: ProcessSupervisor;
+  readonly supervisor?: ProcessSupervisor;
   /** Where diagnostics go. Defaults to a line on stderr. */
-  log?(line: string): void;
+  readonly log?: (line: string) => void;
   /** Stop on SIGINT and SIGTERM. Defaults to true. */
-  handleSignals?: boolean;
-}
+  readonly shouldHandleSignals?: boolean;
+};
 
 /**
  * Runs an adapter as a game process: reads the launch environment, connects, waits until Cappy closes the connection
@@ -21,7 +24,12 @@ export interface RunAdapterOptions extends Omit<CappyAdapterOptions, 'endpoint' 
  * launched through Cappy.
  */
 export async function runAdapter(options: RunAdapterOptions): Promise<number> {
-  const log: (line: string) => void = options.log ?? ((line: string): void => { process.stderr.write(`${line}\n`); });
+  refuseRenamedOption(options, 'handleSignals', 'shouldHandleSignals');
+  const log: (line: string) => void =
+    options.log ??
+    ((line: string): void => {
+      process.stderr.write(`${line}\n`);
+    });
   let adapter: CappyAdapter | undefined;
   let exitCode: 0 | 1 | 2 = 0;
   function stop(): void {
@@ -40,11 +48,12 @@ export async function runAdapter(options: RunAdapterOptions): Promise<number> {
       adapter = new CappyAdapter({
         ...options,
         ...launch,
-        onControllerError: options.onControllerError ??
-          ((error: { code: string; message: string; op?: string }): void =>
+        onControllerError:
+          options.onControllerError ??
+          ((error: { readonly code: string; readonly message: string; readonly op?: string }): void =>
             log(`${options.adapter.name}: Cappy reports ${error.code}: ${error.message}`)),
       });
-      if (options.handleSignals !== false) {
+      if (options.shouldHandleSignals !== false) {
         process.once('SIGINT', stop);
         process.once('SIGTERM', stop);
       }

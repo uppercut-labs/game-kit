@@ -43,13 +43,7 @@ export {
   type OfflineRenderer,
   type OfflineRendererOptions,
 } from './offline-renderer.js';
-export {
-  type ExitInfo,
-  type ManagedProcess,
-  ProcessExitError,
-  type ProcessOptions,
-  ProcessSupervisor,
-} from './process.js';
+export { type ExitInfo, type ManagedProcess, ProcessExitError, type ProcessOptions, ProcessSupervisor } from './process.js';
 export {
   type AdapterMessage,
   assertValidRegistry,
@@ -57,7 +51,7 @@ export {
   ENDPOINT_ENV,
   ERROR_CODES,
   type ErrorCode,
-  EVENT_NAME,
+  EVENT_NAME_PATTERN,
   type FileReplay,
   type HelloMessage,
   type Identity,
@@ -66,7 +60,7 @@ export {
   MAX_FAILURE_MESSAGE_LENGTH,
   MAX_INLINE_REPLAY_BYTES,
   MAX_MESSAGE_BYTES,
-  OPERATION_ID,
+  OPERATION_ID_PATTERN,
   type ParameterType,
   type ParameterValue,
   type Presentation,

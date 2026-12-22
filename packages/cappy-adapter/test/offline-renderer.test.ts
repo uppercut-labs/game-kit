@@ -28,7 +28,7 @@ async function prepare(renderer: OfflineRenderer): Promise<Rig> {
     env: { CAPPY_ENDPOINT: control.endpoint, CAPPY_SESSION_TOKEN: control.token },
     adapter: { name: 'test-renderer', version: '1' },
     game: { id: 'test' },
-    handleSignals: false,
+    shouldHandleSignals: false,
   });
   await control.waitFor((message): boolean => message.type === 'scenarios');
   return { control, session, op: control.prepareScenario('clip') };

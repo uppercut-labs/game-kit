@@ -1,6 +1,6 @@
 {
   "name": "@uppercut-labs/cappy-adapter",
-  "version": "1.1.2",
+  "version": "2.0.0",
   "description": "A typed client for Cappy's game adapter protocol v1: handshake, scenario registry, scenario, recording and replay operations, heartbeat and error codes, plus a child-process runner with an output ring and a clean shutdown.",
   "license": "MIT",
   "author": "Uppercut Labs <packages@uppercut-labs.com>",
@@ -20,7 +20,13 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && tsc -p test/types/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p test/types/tsconfig.json",
+    "lint": "eslint --max-warnings 0 src",
+    "format": "prettier --write src test/types eslint.config.js",
+    "format:check": "prettier --check src test/types eslint.config.js",
+    "test": "vitest run --root ../.. packages/cappy-adapter",
+    "check": "npm run format:check && npm run typecheck && npm run lint && npm test",
     "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE','LICENSE')\""
   },
   "keywords": [
@@ -44,6 +50,9 @@
   },
   "devDependencies": {
     "@types/ws": "8.18.1",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3",
+    "typescript-eslint": "8.77.0",
     "ws": "8.21.3"
   },
   "publishConfig": {

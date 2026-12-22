@@ -57,11 +57,16 @@ function windows(pid: number, force: boolean): Promise<boolean> {
   const root: string = process.env['SystemRoot'] ?? 'C:\\Windows';
   const executable: string = path.win32.join(root, 'System32', 'taskkill.exe');
   return new Promise<boolean>((resolve: (worked: boolean) => void, reject: (error: Error) => void): void => {
-    execFile(executable, windowsTreeArgs(pid, force), { windowsHide: true, timeout: force ? FORCED_TIMEOUT_MS : POLITE_TIMEOUT_MS }, (error: Error | null): void => {
-      if (error === null) resolve(true);
-      else if ('code' in error && typeof error.code === 'number') resolve(false);
-      else reject(error);
-    });
+    execFile(
+      executable,
+      windowsTreeArgs(pid, force),
+      { windowsHide: true, timeout: force ? FORCED_TIMEOUT_MS : POLITE_TIMEOUT_MS },
+      (error: Error | null): void => {
+        if (error === null) resolve(true);
+        else if ('code' in error && typeof error.code === 'number') resolve(false);
+        else reject(error);
+      },
+    );
   });
 }
 

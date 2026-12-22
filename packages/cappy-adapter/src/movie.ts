@@ -73,7 +73,10 @@ function parseFrameRate(raw: string | undefined): number {
   const frameRate: number = raw !== undefined && /^\d{1,3}$/.test(raw) ? Number(raw) : Number.NaN;
   if (frameRate >= 1 && frameRate <= MAX_FRAME_RATE) return frameRate;
   const held: string = raw === undefined ? 'is not set' : `holds "${raw}"`;
-  throw new CappyAdapterError('FRAME_RATE_INVALID', `${FRAME_RATE_ENV} ${held}; a movie launch needs a whole number from 1 to ${MAX_FRAME_RATE}`);
+  throw new CappyAdapterError(
+    'FRAME_RATE_INVALID',
+    `${FRAME_RATE_ENV} ${held}; a movie launch needs a whole number from 1 to ${MAX_FRAME_RATE}`,
+  );
 }
 
 /** Non-movie launches have no movie option. A supplied option without a folder, or a bad frame rate, is an error. */

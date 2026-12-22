@@ -1,42 +1,43 @@
 import { ChildProcess, spawn } from 'node:child_process';
 import path from 'node:path';
 import { armDeadline, cancelledError, checkDelay, timeoutError } from './deadline.js';
-import { type CappyAdapterError } from './errors.js';
+import type { CappyAdapterError } from './errors.js';
 import { ProcessTreeError, stopOwnedTree } from './process-tree.js';
+import { refuseRenamedOption } from './renamed-option.js';
 import { OutputRing } from './ring.js';
 
-export interface ProcessOptions {
-  cwd?: string;
-  env?: NodeJS.ProcessEnv;
+export type ProcessOptions = {
+  readonly cwd?: string;
+  readonly env?: NodeJS.ProcessEnv;
   /** How many trailing characters of output to keep. Defaults to 4000. */
-  ringChars?: number;
+  readonly ringChars?: number;
   /** `both` keeps stdout and stderr in one ring; `stderr` ignores stdout. Defaults to `both`. */
-  capture?: 'both' | 'stderr';
+  readonly capture?: 'both' | 'stderr';
   /** Hide the console window on Windows. Defaults to true. */
-  windowsHide?: boolean;
+  readonly shouldHideWindow?: boolean;
   /** Maximum time to drain the output after process exit. Defaults to 250 ms. */
-  drainMs?: number;
+  readonly drainMs?: number;
   /** Optional whole-operation deadline. Elapsed milliseconds from spawn, not an idle timeout. */
-  timeoutMs?: number;
+  readonly timeoutMs?: number;
   /** Aborts the process and its descendants. A signal already aborted never spawns a child. */
-  signal?: AbortSignal;
+  readonly signal?: AbortSignal;
   /** Time allowed for graceful shutdown before forcing the owned tree. Defaults to 250 ms. */
-  graceMs?: number;
-}
+  readonly graceMs?: number;
+};
 
-export interface ExitInfo {
-  code: number | null;
-  signal: NodeJS.Signals | null;
+export type ExitInfo = {
+  readonly code: number | null;
+  readonly signal: NodeJS.Signals | null;
   /** Spawn, cleanup, deadline or cancellation failure. */
-  error?: Error;
-}
+  readonly error?: Error;
+};
 
-export interface ManagedProcess {
+export type ManagedProcess = {
   readonly child: ChildProcess;
   readonly output: OutputRing;
   /** Settles after the process and its supervised cleanup finish. Never rejects. */
   readonly exit: Promise<ExitInfo>;
-}
+};
 
 export class ProcessExitError extends Error {
   readonly command: string;
@@ -70,7 +71,9 @@ type ProcessSettlement = {
 
 function settlement(): ProcessSettlement {
   let settle: (info: ExitInfo) => void = (): void => undefined;
-  const finished: Promise<ExitInfo> = new Promise((resolve: (info: ExitInfo) => void): void => { settle = resolve; });
+  const finished: Promise<ExitInfo> = new Promise((resolve: (info: ExitInfo) => void): void => {
+    settle = resolve;
+  });
   return { finished, resolve: settle };
 }
 
@@ -109,6 +112,7 @@ export class ProcessSupervisor {
   }
 
   start(command: string, args: readonly string[] = [], options: ProcessOptions = {}): ManagedProcess {
+    refuseRenamedOption(options, 'windowsHide', 'shouldHideWindow');
     const deadlineMs: number | undefined = options.timeoutMs;
     const graceMs: number = options.graceMs ?? 250;
     if (deadlineMs !== undefined) checkDelay(deadlineMs, 'timeoutMs');
@@ -129,7 +133,7 @@ export class ProcessSupervisor {
       env: options.env,
       detached: platform !== 'win32', // An isolated POSIX process group for descendant shutdown.
       stdio: ['ignore', options.capture === 'stderr' ? 'ignore' : 'pipe', 'pipe'],
-      windowsHide: options.windowsHide ?? true,
+      windowsHide: options.shouldHideWindow ?? true,
     });
     child.stdout?.on('data', (chunk: Buffer): void => output.push(chunk));
     child.stderr?.on('data', (chunk: Buffer): void => output.push(chunk));
@@ -146,12 +150,16 @@ export class ProcessSupervisor {
     function requestStop(initial: NodeJS.Signals, issue?: CappyAdapterError): void {
       if (stopping !== undefined || pid === undefined) return;
       interrupted = issue;
-      const onForce: () => void = (): void => { forcedBy = initial; };
-      stopping = stopOwnedTree({ pid, platform, rootExited: (): boolean => rootExited, onForce }, initial, graceMs).catch((error: unknown): void => {
-        cleanupFailed = error instanceof ProcessTreeError ? error : new ProcessTreeError(error);
-        // Surface a cleanup refusal even if the OS declined to deliver a signal.
-        raw.resolve({ code: null, signal: null });
-      });
+      const onForce: () => void = (): void => {
+        forcedBy = initial;
+      };
+      stopping = stopOwnedTree({ pid, platform, rootExited: (): boolean => rootExited, onForce }, initial, graceMs).catch(
+        (error: unknown): void => {
+          cleanupFailed = error instanceof ProcessTreeError ? error : new ProcessTreeError(error);
+          // Surface a cleanup refusal even if the OS declined to deliver a signal.
+          raw.resolve({ code: null, signal: null });
+        },
+      );
     }
 
     function abort(): void {
@@ -185,8 +193,11 @@ export class ProcessSupervisor {
       return error === undefined ? info : { ...info, error };
     });
     let managed: ManagedProcess = {
-      child, output,
-      exit: exit.finally((): void => { this.running.delete(managed); }),
+      child,
+      output,
+      exit: exit.finally((): void => {
+        this.running.delete(managed);
+      }),
     };
     this.running.set(managed, { managed, stop: requestStop });
     return managed;

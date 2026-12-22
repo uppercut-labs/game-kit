@@ -7,7 +7,7 @@ afterEach(async () => {
   for (const controller of controllers.splice(0)) await controller.close();
 });
 
-const identity = { adapter: { name: 'sample-adapter', version: '1.0.0' }, game: { id: 'sample-game' }, handler: {}, handleSignals: false };
+const identity = { adapter: { name: 'sample-adapter', version: '1.0.0' }, game: { id: 'sample-game' }, handler: {}, shouldHandleSignals: false };
 
 describe('runAdapter', () => {
   it('returns 2 and says so when the process was not launched through Cappy', async () => {

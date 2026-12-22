@@ -1,7 +1,7 @@
 import {
   MAX_INLINE_REPLAY_BYTES,
   MAX_MESSAGE_BYTES,
-  OPERATION_ID,
+  OPERATION_ID_PATTERN,
   type ControllerMessage,
   type Identity,
   type ParameterValue,
@@ -26,19 +26,28 @@ function hasOnly(fields: Fields, names: readonly string[]): boolean {
 }
 
 function isOp(value: unknown): value is string {
-  return typeof value === 'string' && OPERATION_ID.test(value);
+  return typeof value === 'string' && OPERATION_ID_PATTERN.test(value);
 }
 
 function isParameters(value: unknown): value is Readonly<Record<string, ParameterValue>> {
-  return isObject(value) && Object.values(value).every((item: unknown): boolean =>
-    typeof item === 'string' || typeof item === 'boolean' || (typeof item === 'number' && Number.isFinite(item)),
+  return (
+    isObject(value) &&
+    Object.values(value).every(
+      (item: unknown): boolean =>
+        typeof item === 'string' || typeof item === 'boolean' || (typeof item === 'number' && Number.isFinite(item)),
+    )
   );
 }
 
 function isIdentity(value: unknown): value is Identity {
-  return isObject(value) && hasOnly(value, ['name', 'version']) &&
-    typeof value['name'] === 'string' && value['name'] !== '' &&
-    typeof value['version'] === 'string' && value['version'] !== '';
+  return (
+    isObject(value) &&
+    hasOnly(value, ['name', 'version']) &&
+    typeof value['name'] === 'string' &&
+    value['name'] !== '' &&
+    typeof value['version'] === 'string' &&
+    value['version'] !== ''
+  );
 }
 
 function isReplay(value: unknown): value is ReplayHandoff {
@@ -50,15 +59,26 @@ function isReplay(value: unknown): value is ReplayHandoff {
   switch (value['kind']) {
     case 'inline': {
       const data: unknown = value['data'];
-      return hasOnly(value, ['kind', 'encoding', 'data', 'sha256', 'format']) && value['encoding'] === 'base64' &&
-        typeof data === 'string' && data.length <= MAX_BASE64_LENGTH && BASE64.test(data);
+      return (
+        hasOnly(value, ['kind', 'encoding', 'data', 'sha256', 'format']) &&
+        value['encoding'] === 'base64' &&
+        typeof data === 'string' &&
+        data.length <= MAX_BASE64_LENGTH &&
+        BASE64.test(data)
+      );
     }
     case 'file': {
       const bytes: unknown = value['bytes'];
       const path: unknown = value['path'];
-      return hasOnly(value, ['kind', 'path', 'sha256', 'bytes', 'format']) &&
-        typeof path === 'string' && path.length >= 1 && path.length <= 4096 &&
-        typeof bytes === 'number' && Number.isSafeInteger(bytes) && bytes >= 0;
+      return (
+        hasOnly(value, ['kind', 'path', 'sha256', 'bytes', 'format']) &&
+        typeof path === 'string' &&
+        path.length >= 1 &&
+        path.length <= 4096 &&
+        typeof bytes === 'number' &&
+        Number.isSafeInteger(bytes) &&
+        bytes >= 0
+      );
     }
     default:
       return false;
@@ -92,8 +112,14 @@ export function parseControllerPacket(data: unknown): ControllerPacket {
     case 'welcome': {
       const protocol: unknown = raw['protocol'];
       const controller: unknown = raw['controller'];
-      if (!hasOnly(raw, ['type', 'protocol', 'controller']) || typeof protocol !== 'number' ||
-          !Number.isInteger(protocol) || protocol < 1 || protocol > 1000 || !isIdentity(controller)) {
+      if (
+        !hasOnly(raw, ['type', 'protocol', 'controller']) ||
+        typeof protocol !== 'number' ||
+        !Number.isInteger(protocol) ||
+        protocol < 1 ||
+        protocol > 1000 ||
+        !isIdentity(controller)
+      ) {
         return invalid('invalid welcome');
       }
       return parsed({ type, protocol, controller });
@@ -117,9 +143,14 @@ export function parseControllerPacket(data: unknown): ControllerPacket {
       const scenario: unknown = raw['scenario'];
       const parameters: unknown = raw['parameters'];
       const presentation: unknown = raw['presentation'];
-      if (op === undefined || !hasOnly(raw, ['type', 'op', 'scenario', 'parameters', 'presentation']) ||
-          typeof scenario !== 'string' || scenario === '' || !isParameters(parameters) ||
-          (presentation !== undefined && !isObject(presentation))) {
+      if (
+        op === undefined ||
+        !hasOnly(raw, ['type', 'op', 'scenario', 'parameters', 'presentation']) ||
+        typeof scenario !== 'string' ||
+        scenario === '' ||
+        !isParameters(parameters) ||
+        (presentation !== undefined && !isObject(presentation))
+      ) {
         return invalid('invalid prepare_scenario', op);
       }
       return parsed({ type, op, scenario, parameters, ...(presentation === undefined ? {} : { presentation }) });
@@ -127,8 +158,12 @@ export function parseControllerPacket(data: unknown): ControllerPacket {
     case 'prepare_replay': {
       const replay: unknown = raw['replay'];
       const presentation: unknown = raw['presentation'];
-      if (op === undefined || !hasOnly(raw, ['type', 'op', 'replay', 'presentation']) ||
-          !isReplay(replay) || (presentation !== undefined && !isObject(presentation))) {
+      if (
+        op === undefined ||
+        !hasOnly(raw, ['type', 'op', 'replay', 'presentation']) ||
+        !isReplay(replay) ||
+        (presentation !== undefined && !isObject(presentation))
+      ) {
         return invalid('invalid prepare_replay', op);
       }
       return parsed({ type, op, replay, ...(presentation === undefined ? {} : { presentation }) });

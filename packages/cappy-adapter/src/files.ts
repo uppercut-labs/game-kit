@@ -2,12 +2,14 @@ import { createHash, type Hash } from 'node:crypto';
 import { createReadStream, statSync, type Stats } from 'node:fs';
 import { open, stat, type FileHandle } from 'node:fs/promises';
 import { assertNever } from './assert-never.js';
+import { detach } from './detach.js';
 import { isMissingFile } from './file-errors.js';
 
 /** The lowercase SHA-256 of the file, streamed so a large disc image need not fit in memory. */
 export async function fileSha256(path: string): Promise<string> {
   let hash: Hash = createHash('sha256');
-  for await (const chunk of createReadStream(path)) {
+  const stream: AsyncIterable<unknown> = createReadStream(path);
+  for await (const chunk of stream) {
     if (!Buffer.isBuffer(chunk)) throw new TypeError('Expected a binary file stream');
     hash.update(chunk);
   }
@@ -83,11 +85,7 @@ function resumeCursor(cursor: Cursor, stats: Stats): FilePosition {
  * Deliver complete LF or CRLF lines in order. A later-created, truncated or replaced file starts at zero.
  * Polling observes snapshots: a truncate-and-regrow between polls on the same file can be indistinguishable from an append.
  */
-export function followLines(
-  path: string,
-  onLine: (line: string) => void,
-  options: FollowLinesOptions = {},
-): LineFollower {
+export function followLines(path: string, onLine: (line: string) => void, options: FollowLinesOptions = {}): LineFollower {
   const intervalMs: number = options.intervalMs ?? 50;
   if (!Number.isFinite(intervalMs) || intervalMs <= 0) {
     throw new RangeError(`intervalMs must be a positive number, got ${String(intervalMs)}`);
@@ -164,7 +162,7 @@ export function followLines(
     if (state.kind !== 'following') return;
     inFlight = readSnapshot().catch(report);
     await inFlight;
-    if (state.kind === 'following') timer = setTimeout((): void => void tick(), intervalMs);
+    if (state.kind === 'following') timer = setTimeout((): void => detach(tick()), intervalMs);
   }
 
   function throwIfFailed(): void {
@@ -172,12 +170,12 @@ export function followLines(
   }
 
   async function finish(): Promise<void> {
-    const drain: boolean = state.kind === 'following';
-    if (drain) state = { kind: 'stopped' };
+    const shouldDrain: boolean = state.kind === 'following';
+    if (shouldDrain) state = { kind: 'stopped' };
     if (timer !== undefined) clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);
     await inFlight;
-    if (drain && state.kind !== 'failed') await readSnapshot().catch(report);
+    if (shouldDrain && state.kind !== 'failed') await readSnapshot().catch(report);
     throwIfFailed();
   }
 
@@ -193,7 +191,7 @@ export function followLines(
 
   if (state.kind === 'following') {
     signal?.addEventListener('abort', onAbort, { once: true });
-    timer = setTimeout((): void => void tick(), 0);
+    timer = setTimeout((): void => detach(tick()), 0);
   }
   return { stop };
 }

@@ -2,7 +2,7 @@
 export class OutputRing {
   readonly limit: number;
   private text: string = '';
-  private readonly decoder = new TextDecoder();
+  private readonly decoder: TextDecoder = new TextDecoder();
 
   constructor(limit: number = 4000) {
     if (!Number.isInteger(limit) || limit < 1) throw new RangeError('an output ring needs a limit of at least 1');
