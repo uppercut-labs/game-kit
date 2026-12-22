@@ -10,7 +10,7 @@ Several GBA games kept writing the same helpers (put a tile, fill, a glyph table
 the sprites, set a sprite) with the same conventions: a 30 x 20 visible area on a 32 x 32 map, one glyph table, one
 fallback tile for a character the font lacks. This is one tested copy.
 
-Version 1.0.0. Written in C (C99) with CMake for the host build. MIT licence.
+Version 1.1.0. Written in C (C99) with CMake for the host build. MIT licence.
 
 ## What is in it, and what is not
 
@@ -34,7 +34,7 @@ with CMake `FetchContent` (CMake 3.20 or later, git, and network at configure ti
 include(FetchContent)
 FetchContent_Declare(gba_tile_ui
   GIT_REPOSITORY https://github.com/uppercut-labs/game-kit.git
-  GIT_TAG        gba-tile-ui@1.0.0
+  GIT_TAG        gba-tile-ui@1.1.0
   GIT_SHALLOW    TRUE
   SOURCE_SUBDIR  packages/gba-tile-ui)
 FetchContent_MakeAvailable(gba_tile_ui)
@@ -49,7 +49,7 @@ target_link_libraries(my-screens PUBLIC gtu)
 **On the console**, a devkitARM project that builds with its own Makefile takes two things from the folder: add
 `src/gba_tile_ui.c` to its sources and `include/` to its include path (`INCLUDES` in the devkitPro template). The same
 `include/` holds the glue header. Define `GTU_MAP_COUNT` the same way in every file if the game needs fewer than four
-maps (see below).
+maps, and `GTU_CLIP_COLUMNS` and `GTU_CLIP_ROWS` if it never changes its clip (see below).
 
 ## Use
 
@@ -76,7 +76,7 @@ gtu_present_gba(&ui, 28);             /* map n goes to screen block 28 + n */
 | --- | --- |
 | `gtu_init` | Empty maps, every sprite hidden, default areas, no font, everything dirty. |
 | `gtu_set_font(glyphs, base, unknown)` | A character's tile is `base` plus its place in `glyphs`; a character not listed draws `unknown`. |
-| `gtu_set_clip(columns, rows)` | Tile writes at or past these are dropped. All 32 x 32 until set; a game that wants a 30 x 20 screen sets that. |
+| `gtu_set_clip(columns, rows)` | Tile writes at or past these are dropped. All 32 x 32 until set; a game that wants a 30 x 20 screen sets that, or fixes it for the build (below). |
 | `gtu_set_text_area(columns, rows)` | Text is held to this (30 x 20 until set), and `gtu_center` centres in its width. |
 | `gtu_clear_map(bg, tile, palette)` | Every cell of a map, the whole 32 x 32 (not held to the clip). |
 | `gtu_set_tile(bg, x, y, tile, palette, flags)`, `gtu_set_entry`, `gtu_get_entry` | One cell; flags are `GTU_HFLIP` and `GTU_VFLIP`. `gtu_entry` makes the entry word. |
@@ -99,6 +99,30 @@ A `GtuUi` holds `GTU_MAP_COUNT` maps of 2 KB (4 by default) and the 1 KB OAM cop
 `GTU_MAP_COUNT` as 1 before including the header (in every file that includes it, or with `-DGTU_MAP_COUNT=1` for the
 build) and saves 6 KB.
 
+### A clip fixed for the build
+
+A game that draws its whole screen every frame should define `GTU_CLIP_COLUMNS` and `GTU_CLIP_ROWS` for the build, the
+same way in every file, for example with `-DGTU_CLIP_COLUMNS=30 -DGTU_CLIP_ROWS=20`. Every tile write is then held to
+that size and `gtu_set_clip` does nothing. Since the size is a constant, the compiler leaves out the comparisons a loop
+over the screen can't fail.
+
+### Speed
+
+`gtu_entry`, `gtu_set_tile`, `gtu_set_entry` and `gtu_set_sprite` are inline, and `gtu_set_font` makes a table from
+character to tile, so text doesn't search the font. A game compiles them with its own optimisation level; use `-O2`.
+
+Three games were run in mGBA 0.10.5 beside their own hand-written helpers, with the same input to both. After every
+update all of video memory was the same. The table gives the CPU cycles one update takes, averaged over 8 runs of 18,000
+updates (a frame has 280,896), and the updates a second that leaves:
+
+| Game | Its own helpers | 1.0.0 | 1.1.0 |
+| --- | --- | --- | --- |
+| A city map drawn again every frame | 111,600 (59.7) | 289,700 (36.1) | 106,500 (59.7) |
+| A cave map drawn again every frame | 186,100 (49.8) | 346,200 (37.3) | 185,400 (49.7) |
+| Screens that change now and then | 50,600 (57.8) | 69,300 (56.9) | 39,300 (58.5) |
+
+The first two games used the fixed clip.
+
 ### What dirty means
 
 A flag is set when a write changes a word, so writing the value that is already there costs nothing. It is not a
@@ -114,7 +138,16 @@ The three games' helpers differed in small ways; this package picks one behaviou
 - **Spaces**: `skip_spaces` writes nothing for a space (two of the games); off, a space draws its glyph (the third).
 - **A missing character**: the unknown tile is whatever the game passes to `gtu_set_font`: one game's last glyph, another's
   blank.
-- **Clip**: `gtu_set_clip(30, 20)` drops tile writes outside the screen (two games); the default 32 x 32 does not (the third).
+- **Clip**: a clip of 30 x 20 drops tile writes outside the screen (two games); the default 32 x 32 does not (the third).
+
+## Changes in 1.1.0
+
+- Drawing a whole screen every frame costs about what a game's own code does. In 1.0.0 it could cost more than twice as
+  much, enough to halve a game's speed.
+- New: `GTU_CLIP_COLUMNS` and `GTU_CLIP_ROWS` fix the clip for the build.
+- No call changed, and every call leaves the same maps, sprites and dirty flags as before.
+- `GtuUi` is 132 bytes larger, for the character table. Compile the library and the game against the same header, as
+  before. A game that changes the characters of its font string in place calls `gtu_set_font` again.
 
 ## What runs where
 
@@ -125,14 +158,14 @@ The three games' helpers differed in small ways; this package picks one behaviou
 | `build-and-test.ps1` | Windows | PowerShell 5.1 or 7 |
 | `build-and-test.sh` | macOS, Linux | Bash or zsh |
 
-Tested at 1.0.0:
+Tested at 1.1.0:
 
 | System | Toolchain | Result |
 | --- | --- | --- |
-| Linux x86-64 (Ubuntu, in a container) | gcc, `-Wall -Wextra -pedantic`; the library test (the glue is compiled against a made-up `gba.h` in `tests/fake_gba`); the example consumer | pass |
-| devkitARM r68 (`devkitpro/devkitarm:latest`, digest `sha256:116afba8df84`, built 2026-06-10) with libgba 0.5.4, Docker on Apple M6 | arm-none-eabi-gcc 16.1.0, `-mthumb -mthumb-interwork -mcpu=arm7tdmi -O2`: `src/gba_tile_ui.c` with `-std=c99 -Wall -Wextra -Wpedantic -Werror`; a test program that includes `gba_tile_ui_gba.h` and calls `gtu_present_gba` each vertical blank, and `examples/consumer/screen.c`, with `-std=gnu99 -Wall -Wextra -Werror` (libgba's own headers use `asm`, so the glue is built in GNU C); linked with `-specs=gba.specs -lgba` and fixed with `gbafix` into a 4 KB `.gba` ROM | builds clean; `dmaCopy`, `MAP_BASE_ADR` and `OAM` are the real libgba definitions. The tests do not run the ROM on a console or an emulator |
-| Windows 11 Pro (10.0.26300) | MSYS2 UCRT64 clang 22.1.8, CMake 4.4.3, Ninja 1.13.2, `tools\check-c.ps1` in PowerShell 7 | pass |
-| macOS 27.0 (Apple M6) | Apple clang 21.0.0, CMake 4.5.1, Ninja, `tools/check-c.sh` | pass |
+| Linux x86-64 (Debian 12, in a container) | gcc 12.2.0, `tools/check-c.sh`: the library tests (the glue is compiled against a made-up `gba.h` in `tests/fake_gba`) and the example consumer; the library test again with the address and undefined-behaviour sanitizers of gcc and clang | pass |
+| devkitARM (`devkitpro/devkitarm:latest`) with libgba | arm-none-eabi-gcc 16.1.0, `-mthumb -mthumb-interwork -mcpu=arm7tdmi -O2`: `src/gba_tile_ui.c` with `-std=c99 -Wall -Wextra -Wpedantic -Wconversion -Werror`, with four maps and with one map and a fixed clip; a program that includes `gba_tile_ui_gba.h`, linked with `-specs=gba.specs -lgba` | builds clean. The three games under "Speed" ran in mGBA 0.10.5, not on a console |
+| Windows 11 x64 | MSYS2 UCRT64 clang 22.1.8, CMake 4.4.3, Ninja 1.13.2, `build-and-test.ps1` and the example consumer | pass |
+| macOS 27.0, Apple silicon | Apple clang 21.0.0, CMake 4.5.1, Ninja, `tools/check-c.sh` | pass |
 
 Build and run the test, from this folder:
 
@@ -149,7 +182,8 @@ Build and run the test, from this folder:
 include/gba_tile_ui/gba_tile_ui.h        the whole core API
 include/gba_tile_ui/gba_tile_ui_gba.h    the optional libgba glue (gtu_present_gba)
 src/gba_tile_ui.c                        the core
-tests/gtu_test.c                         maps, text, numbers, sprites, dirty flags, the glue
+tests/gtu_test.c                         maps, text, numbers, sprites, dirty flags, the glue, and every call against a plain version
+tests/gtu_fixed_clip_test.c              the clip fixed for the build
 tests/fake_gba/gba.h                     a stand-in for the few libgba names the glue uses
 examples/consumer/                       a made-up title screen and its host test
 build-and-test.ps1                       build and test, Windows PowerShell

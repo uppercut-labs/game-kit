@@ -67,6 +67,7 @@ static void test_init(void)
 static void test_tiles(void)
 {
     unsigned bg;
+    volatile int past_the_edge = 32; /* not a constant, so the compiler does not warn that the write would be out of range */
     fresh();
     gtu_set_tile(&ui, 0, 3, 4, 17, 2, 0);
     CHECK(gtu_get_entry(&ui, 0, 3, 4) == (2u << 12 | 17) && ui.maps[0][4 * 32 + 3] == (2u << 12 | 17), "a tile lands at row * 32 + column");
@@ -76,8 +77,8 @@ static void test_tiles(void)
     CHECK(gtu_get_entry(&ui, 1, 31, 31) == (0x0c00 | 9), "the last cell, both flips");
     gtu_set_tile(&ui, 0, -1, 0, 1, 0, 0);
     gtu_set_tile(&ui, 0, 0, -1, 1, 0, 0);
-    gtu_set_tile(&ui, 0, 32, 0, 1, 0, 0);
-    gtu_set_tile(&ui, 0, 0, 32, 1, 0, 0);
+    gtu_set_tile(&ui, 0, past_the_edge, 0, 1, 0, 0);
+    gtu_set_tile(&ui, 0, 0, past_the_edge, 1, 0, 0);
     gtu_set_tile(&ui, GTU_MAP_COUNT, 0, 0, 1, 0, 0);
     for (bg = 0; bg < GTU_MAP_COUNT; ++bg) {
         unsigned i, others = 0;
@@ -277,6 +278,161 @@ static void test_glue(void)
     CHECK(fake_dma_calls == 3, "a change to one map copies one map");
 }
 
+/* What each call must do, written the plain way: one cell at a time, every bound checked, a search for every character.
+ * The library's versions are quicker; after any mix of calls they must have left the same maps, sprites and flags. */
+typedef struct {
+    GtuUi now;
+} Plain;
+
+static void plain_entry(Plain *p, unsigned bg, int x, int y, uint16_t entry)
+{
+    if (bg >= GTU_MAP_COUNT || x < 0 || y < 0 || x >= p->now.clip_columns || y >= p->now.clip_rows) return;
+    if (p->now.maps[bg][y * 32 + x] != entry) {
+        p->now.maps[bg][y * 32 + x] = entry;
+        p->now.map_dirty[bg] = true;
+    }
+}
+
+static void plain_object(Plain *p, unsigned index, uint16_t a0, uint16_t a1, uint16_t a2)
+{
+    const GtuObj want = {a0, a1, a2, 0};
+    if (index >= GTU_OAM_COUNT || memcmp(&p->now.oam[index], &want, sizeof want) == 0) return;
+    p->now.oam[index] = want;
+    p->now.oam_dirty = true;
+}
+
+static uint16_t plain_glyph(const GtuUi *u, char ch)
+{
+    const char *found = u->glyphs && ch ? strchr(u->glyphs, ch) : NULL;
+    return found ? (uint16_t)(u->font_base + (found - u->glyphs)) : u->unknown_tile;
+}
+
+static unsigned rng_state = 2463534242u;
+static int pick(int low, int high) /* low to high, both included */
+{
+    rng_state ^= rng_state << 13;
+    rng_state ^= rng_state >> 17;
+    rng_state ^= rng_state << 5;
+    return low + (int)((rng_state >> 4) % (unsigned)(high - low + 1));
+}
+
+static bool same(const GtuUi *a, const GtuUi *b)
+{
+    return memcmp(a->maps, b->maps, sizeof a->maps) == 0 && memcmp(a->oam, b->oam, sizeof a->oam) == 0 &&
+           memcmp(a->map_dirty, b->map_dirty, sizeof a->map_dirty) == 0 && a->oam_dirty == b->oam_dirty;
+}
+
+static void test_against_plain_versions(void)
+{
+    static Plain p;
+    static uint16_t loaded[GTU_MAP_CELLS];
+    static char other_glyphs[] = "ZYX?- 10BAZ1 ";
+    static char wide_glyphs[300];
+    long step, wrong = -1;
+    int i;
+    for (i = 0; i < 299; ++i) wide_glyphs[i] = (char)(i < 200 ? '#' : 'A' + i % 26);
+    gtu_init(&ui);
+    gtu_set_font(&ui, GLYPHS, FONT_BASE, UNKNOWN_TILE);
+    p.now = ui;
+    for (step = 0; step < 400000 && wrong < 0; ++step) {
+        const unsigned bg = (unsigned)pick(0, GTU_MAP_COUNT);
+        const int x = pick(-6, 36), y = pick(-6, 36), w = pick(-2, 40), h = pick(-2, 12);
+        const uint16_t tile = (uint16_t)(pick(0, 3) ? pick(0, 3) : pick(0, 0xffff));
+        const uint8_t palette = (uint8_t)pick(0, 17);
+        const unsigned flags = (unsigned)pick(0, 3);
+        const uint16_t entry = (uint16_t)((tile & 0x3ff) | (palette & 15) << 12);
+        switch (pick(0, 15)) {
+        case 0:
+            gtu_clear_map(&ui, bg, tile, palette);
+            if (bg < GTU_MAP_COUNT)
+                for (i = 0; i < GTU_MAP_CELLS; ++i)
+                    if (p.now.maps[bg][i] != entry) { p.now.maps[bg][i] = entry; p.now.map_dirty[bg] = true; }
+            break;
+        case 1: case 2: {
+            int row, column;
+            gtu_fill(&ui, bg, x, y, w, h, tile, palette);
+            for (row = 0; row < h; ++row) for (column = 0; column < w; ++column) plain_entry(&p, bg, x + column, y + row, entry);
+            break;
+        }
+        case 3: case 4: case 5:
+            gtu_set_tile(&ui, bg, x, y, tile, palette, flags);
+            plain_entry(&p, bg, x, y, (uint16_t)(entry | (flags & 1) << 10 | (flags & 2) << 10));
+            break;
+        case 6: case 7: case 8: {
+            char text[41];
+            int column = x, row = y, length = pick(0, 40);
+            for (i = 0; i < length; ++i) text[i] = pick(0, 20) ? "AB01.-!? Zq#"[pick(0, 11)] : (char)(pick(0, 1) ? '\n' : pick(1, 255));
+            text[length] = '\0';
+            gtu_text(&ui, bg, x, y, text, palette);
+            for (i = 0; text[i]; ++i) {
+                if (text[i] == '\n') { column = x; ++row; continue; }
+                if (column < p.now.text_columns && row < p.now.text_rows && !(text[i] == ' ' && p.now.skip_spaces))
+                    plain_entry(&p, bg, column, row, (uint16_t)((plain_glyph(&p.now, text[i]) & 0x3ff) | (palette & 15) << 12));
+                ++column;
+            }
+            break;
+        }
+        case 9: case 10: {
+            const unsigned index = (unsigned)pick(0, 129), size = (unsigned)pick(0, 3), priority = (unsigned)pick(0, 5);
+            const int sx = pick(-80, 600), sy = pick(-80, 300);
+            gtu_set_sprite(&ui, index, sx, sy, tile, palette, (GtuSpriteSize)size, (uint8_t)priority, flags);
+            plain_object(&p, index, (uint16_t)(sy & 255), (uint16_t)(size << 14 | (flags & 1) << 12 | (flags & 2) << 12 | (unsigned)(sx & 511)),
+                         (uint16_t)((tile & 0x3ff) | (priority & 3) << 10 | (palette & 15) << 12));
+            break;
+        }
+        case 11: {
+            const unsigned index = (unsigned)pick(0, 129);
+            if (index < GTU_OAM_COUNT && pick(0, 1)) { /* a game may write an entry itself */
+                ui.oam[index].attr2 = p.now.oam[index].attr2 = tile;
+                ui.oam[index].fill = p.now.oam[index].fill = palette;
+            }
+            if (pick(0, 1)) { gtu_hide_sprite(&ui, index); plain_object(&p, index, 0x200, 0, 0); }
+            else { gtu_hide_all_sprites(&ui); for (i = 0; i < GTU_OAM_COUNT; ++i) plain_object(&p, (unsigned)i, 0x200, 0, 0); }
+            break;
+        }
+        case 12: {
+            const size_t count = (size_t)pick(0, GTU_MAP_CELLS);
+            if (pick(0, 1)) for (i = 0; i < GTU_MAP_CELLS; ++i) loaded[i] = (uint16_t)pick(0, 9);
+            gtu_load_map(&ui, bg, loaded, count);
+            if (bg < GTU_MAP_COUNT)
+                for (i = 0; i < (int)count; ++i)
+                    if (p.now.maps[bg][i] != loaded[i]) { p.now.maps[bg][i] = loaded[i]; p.now.map_dirty[bg] = true; }
+            break;
+        }
+        case 13:
+            if (pick(0, 1)) { gtu_set_clip(&ui, (uint8_t)w, (uint8_t)h); }
+            else { gtu_set_text_area(&ui, (uint8_t)w, (uint8_t)h); }
+            ui.skip_spaces = pick(0, 1) != 0;
+            p.now.clip_columns = ui.clip_columns; p.now.clip_rows = ui.clip_rows;
+            p.now.text_columns = ui.text_columns; p.now.text_rows = ui.text_rows; p.now.skip_spaces = ui.skip_spaces;
+            break;
+        case 14: { /* a font set by the call, one too long for the table, none, or one put in the struct by hand */
+            const char *const fonts[4] = {GLYPHS, other_glyphs, wide_glyphs, NULL};
+            const char *const font = fonts[pick(0, 3)];
+            if (pick(0, 1)) gtu_set_font(&ui, font, tile, entry); else { ui.glyphs = font; ui.font_base = tile; ui.unknown_tile = entry; }
+            p.now.glyphs = font; p.now.font_base = tile; p.now.unknown_tile = entry;
+            break;
+        }
+        default:
+            if (bg < GTU_MAP_COUNT) { gtu_take_map_dirty(&ui, bg); p.now.map_dirty[bg] = false; }
+            else { gtu_take_oam_dirty(&ui); p.now.oam_dirty = false; }
+            break;
+        }
+        if (!same(&ui, &p.now)) wrong = step;
+    }
+    CHECK(wrong < 0, "a quick call and its plain version differ after step %ld", wrong);
+}
+
+static void test_functions_exist(void)
+{
+    /* the inline calls are still functions with an address, as in 1.0.0 */
+    void (*volatile set_tile)(GtuUi *, unsigned, int, int, uint16_t, uint8_t, unsigned) = gtu_set_tile;
+    uint16_t (*volatile entry)(uint16_t, uint8_t, unsigned) = gtu_entry;
+    fresh();
+    set_tile(&ui, 0, 1, 1, 7, 2, 0);
+    CHECK(gtu_get_entry(&ui, 0, 1, 1) == entry(7, 2, 0), "a call through a pointer does the same");
+}
+
 int main(void)
 {
     test_entries();
@@ -289,6 +445,8 @@ int main(void)
     test_clear_text_rect();
     test_sprites();
     test_glue();
+    test_against_plain_versions();
+    test_functions_exist();
     if (failures) {
         fprintf(stderr, "gtu-test: %d of %d checks failed\n", failures, checks);
         return 1;
