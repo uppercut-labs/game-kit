@@ -25,6 +25,20 @@ describe('the names changed in 2.0', (): void => {
     expect(vi.mocked(spawn).mock.lastCall?.[2]).toMatchObject({ windowsHide: hidden });
   });
 
+  it('refuses the old option names, so a JavaScript adapter does not run on a default it did not ask for', async (): Promise<void> => {
+    const supervisor: ProcessSupervisor = new ProcessSupervisor();
+    const oldProcessOptions: object = { windowsHide: false };
+    const calls: number = vi.mocked(spawn).mock.calls.length;
+    expect((): unknown => supervisor.start(process.execPath, ['-e', ''], oldProcessOptions)).toThrow(/"shouldHideWindow" since/);
+    await expect(supervisor.run(process.execPath, ['-e', ''], oldProcessOptions)).rejects.toThrow(/"shouldHideWindow" since/);
+    expect(vi.mocked(spawn).mock.calls.length).toBe(calls);
+
+    const oldRunOptions: object = { handleSignals: false };
+    await expect(
+      runAdapter({ adapter: { name: 'sample-adapter', version: '1.0.0' }, game: { id: 'sample-game' }, handler: {}, env: {}, ...oldRunOptions }),
+    ).rejects.toThrow(/"shouldHandleSignals" since/);
+  });
+
   it.each([
     [undefined, 1],
     [false, 0],

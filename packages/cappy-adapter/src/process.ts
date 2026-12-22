@@ -3,6 +3,7 @@ import path from 'node:path';
 import { armDeadline, cancelledError, checkDelay, timeoutError } from './deadline.js';
 import type { CappyAdapterError } from './errors.js';
 import { ProcessTreeError, stopOwnedTree } from './process-tree.js';
+import { refuseRenamedOption } from './renamed-option.js';
 import { OutputRing } from './ring.js';
 
 export type ProcessOptions = {
@@ -111,6 +112,7 @@ export class ProcessSupervisor {
   }
 
   start(command: string, args: readonly string[] = [], options: ProcessOptions = {}): ManagedProcess {
+    refuseRenamedOption(options, 'windowsHide', 'shouldHideWindow');
     const deadlineMs: number | undefined = options.timeoutMs;
     const graceMs: number = options.graceMs ?? 250;
     if (deadlineMs !== undefined) checkDelay(deadlineMs, 'timeoutMs');

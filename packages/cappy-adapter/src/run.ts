@@ -4,6 +4,7 @@ import { readLaunchEnvironment } from './env.js';
 import type { LaunchEnvironment } from './env.js';
 import { failureMessage } from './errors.js';
 import type { ProcessSupervisor } from './process.js';
+import { refuseRenamedOption } from './renamed-option.js';
 
 export type RunAdapterOptions = Omit<CappyAdapterOptions, 'endpoint' | 'token'> & {
   /** Where to read `CAPPY_ENDPOINT` and `CAPPY_SESSION_TOKEN`. Defaults to `process.env`. */
@@ -23,6 +24,7 @@ export type RunAdapterOptions = Omit<CappyAdapterOptions, 'endpoint' | 'token'> 
  * launched through Cappy.
  */
 export async function runAdapter(options: RunAdapterOptions): Promise<number> {
+  refuseRenamedOption(options, 'handleSignals', 'shouldHandleSignals');
   const log: (line: string) => void =
     options.log ??
     ((line: string): void => {

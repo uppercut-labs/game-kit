@@ -233,7 +233,7 @@ The message types (`AdapterMessage`, `ControllerMessage`, `ScenarioDefinition`, 
 | `supervisor.run(command, args, { windowsHide: false })` | `supervisor.run(command, args, { shouldHideWindow: false })` |
 | `runAdapter({ adapter, game, handler, handleSignals: false })` | `runAdapter({ adapter, game, handler, shouldHandleSignals: false })` |
 
-The old names are gone. An old import fails when the module loads, and TypeScript reports an old option name in an object literal. Plain JavaScript gets no error for an old option name: it is ignored and the default applies (the window is hidden, and signals are handled). Search your adapter for `windowsHide` and `handleSignals`.
+The old names are gone. An old import fails when the module loads, and TypeScript reports an old option name in an object literal. In plain JavaScript, `runAdapter` and the process supervisor throw a `TypeError` that gives the new option name.
 
 ### Data is read-only
 
