@@ -44,9 +44,10 @@ Every package is at version 1.0.0 or later; each README gives its current versio
 | Package | What it does |
 | --- | --- |
 | [`bitmap-font`](packages/bitmap-font) | Small bitmap fonts (5x7, 8x8 and 3x5) as tables, drawn through a callback per run of pixels, generated from one data file for C and Python |
-| [`det-core`](packages/det-core) | The deterministic numeric core of a game simulation: exact-width types (optionally the console SDK's own), saturating Q16.16 fixed point, FNV-1a and xorshift32, integer only |
+| [`console-int-types`](packages/console-int-types) | The exact-width integer names `u8` to `i64` for a console game: the console SDK's own types on PlayStation 2, GameCube, Wii and PSP, and `<stdint.h>` everywhere else, each size checked at compile time |
 | [`gba-tile-ui`](packages/gba-tile-ui) | Shadow tile maps and sprite table for a Game Boy Advance game, copied to VRAM and OAM once a frame when dirty, so screen code is tested on a host |
 | [`hud-path-font`](packages/hud-path-font) | A single-stroke HUD font as paths on a drafting grid, baked once into a 4-bit coverage atlas through a callback, or stroked directly by a line renderer |
+| [`integer-math`](packages/integer-math) | Integer-only maths for a game: saturating Q16.16 fixed point, xorshift32 random numbers and FNV-1a hashing, the same results on every compiler and CPU |
 | [`kos-naomi-cabinet`](packages/kos-naomi-cabinet) | What a Sega NAOMI game built with KallistiOS needs from the cabinet: EEPROM settings the BIOS accepts, coin credits, test and service switch edges, and a save-block adapter, all tested without a cabinet |
 | [`libretro-guest-probe`](packages/libretro-guest-probe) | Runs a libretro core with no window or audio, feeds it scripted pad input and reads guest memory, so a test proves a port's input on an emulator core; a frame hook drives the game from its own memory, and video and audio (OpenGL cores too) can be captured |
 | [`minimal-png`](packages/minimal-png) | A PNG writer with no zlib for frame dumps, screenshot keys and debug atlases: stored deflate blocks, any viewer opens the file |

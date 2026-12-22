@@ -1,9 +1,9 @@
-/* save-block: the checksummed two-slot record. Part of save-block 1.0.0 (MIT). */
+/* save-block: the checksummed two-slot record. Part of save-block 1.1.0 (MIT). */
 #include "sb/record.h"
 
 #include <string.h>
 
-#include "det/hash.h"
+#include "integer_math/fnv1a32.h"
 #include "sb/codec.h"
 
 typedef struct slot_state {
@@ -28,7 +28,7 @@ sb_result sb_encode(const sb_format* format, uint32_t sequence, const uint8_t* p
     sb_put_u16le(out + 6, format->payload_bytes);
     sb_put_u32le(out + 8, sequence);
     memcpy(out + SB_HEADER_BYTES, payload, format->payload_bytes);
-    sb_put_u32le(out + total - SB_CHECKSUM_BYTES, det_fnv1a32(out, total - SB_CHECKSUM_BYTES));
+    sb_put_u32le(out + total - SB_CHECKSUM_BYTES, fnv1a32_buffer(out, total - SB_CHECKSUM_BYTES));
     return SB_OK;
 }
 
@@ -38,7 +38,7 @@ sb_result sb_decode(const sb_format* format, const uint8_t* bytes, size_t length
     if (length < 6u || memcmp(bytes, format->magic, 4u) != 0) return SB_INVALID;
     if (sb_get_u16le(bytes + 4) != format->version) return SB_UNSUPPORTED_VERSION;
     if (length != total || sb_get_u16le(bytes + 6) != format->payload_bytes) return SB_INVALID;
-    if (det_fnv1a32(bytes, total - SB_CHECKSUM_BYTES) != sb_get_u32le(bytes + total - SB_CHECKSUM_BYTES)) return SB_INVALID;
+    if (fnv1a32_buffer(bytes, total - SB_CHECKSUM_BYTES) != sb_get_u32le(bytes + total - SB_CHECKSUM_BYTES)) return SB_INVALID;
     if (payload_out) memcpy(payload_out, bytes + SB_HEADER_BYTES, format->payload_bytes);
     if (sequence_out) *sequence_out = sb_get_u32le(bytes + 8);
     return SB_OK;

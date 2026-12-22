@@ -5,10 +5,11 @@
 #   In a project: add_subdirectory(<path>/save-block)   then   target_link_libraries(my-game PRIVATE save_block::save_block)
 #                 or fetch it at a tag with FetchContent (examples/consumer/CMakeLists.txt).
 #
-# It uses det-core for FNV-1a. That is found in this order: a det_core::det_core target the including project already
-# made (for example from its own FetchContent of det-core at a tag), the sibling folder ../det-core (a checkout of
-# game-kit, or a FetchContent clone of it, has one), then a FetchContent download of det-core@1.0.0 (a folder packed
-# on its own, which needs git and network; set FETCHCONTENT_SOURCE_DIR_DET_CORE for an offline build).
+# It uses integer-math for FNV-1a. That is found in this order: an integer_math::integer_math target the including
+# project already made (for example from its own FetchContent of integer-math at a tag), the sibling folder
+# ../integer-math (a checkout of game-kit, or a FetchContent clone of it, has one), then a FetchContent download of
+# integer-math@1.0.0 (a folder packed on its own, which needs git and network; set FETCHCONTENT_SOURCE_DIR_INTEGER_MATH
+# for an offline build).
 #
 # Variables it gives the including project:
 #   SB_VERSION                the package version
@@ -28,24 +29,24 @@ message(STATUS "save-block ${SB_VERSION}")
 
 set(SB_MAX_PAYLOAD_BYTES 512 CACHE STRING "the largest payload a save-block format may have, in bytes (sizes the stack buffers)")
 
-if(NOT TARGET det_core::det_core)
-  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../det-core/CMakeLists.txt" AND NOT FETCHCONTENT_SOURCE_DIR_DET_CORE)
-    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../det-core" "${CMAKE_CURRENT_BINARY_DIR}/det-core")
+if(NOT TARGET integer_math::integer_math)
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../integer-math/CMakeLists.txt" AND NOT FETCHCONTENT_SOURCE_DIR_INTEGER_MATH)
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../integer-math" "${CMAKE_CURRENT_BINARY_DIR}/integer-math")
   else()
     include(FetchContent)
-    FetchContent_Declare(det_core
+    FetchContent_Declare(integer_math
       GIT_REPOSITORY https://github.com/uppercut-labs/game-kit.git
-      GIT_TAG        det-core@1.0.0
+      GIT_TAG        integer-math@1.0.0
       GIT_SHALLOW    TRUE
-      SOURCE_SUBDIR  packages/det-core)
-    FetchContent_MakeAvailable(det_core)
+      SOURCE_SUBDIR  packages/integer-math)
+    FetchContent_MakeAvailable(integer_math)
   endif()
 endif()
 
 add_library(save_block STATIC src/record.c src/memory.c src/arcade.c)
 add_library(save_block::save_block ALIAS save_block)
 target_include_directories(save_block PUBLIC include)
-target_link_libraries(save_block PRIVATE det_core::det_core)
+target_link_libraries(save_block PRIVATE integer_math::integer_math)
 target_compile_definitions(save_block PUBLIC SB_MAX_PAYLOAD_BYTES=${SB_MAX_PAYLOAD_BYTES}u)
 set_target_properties(save_block PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 if(MSVC)

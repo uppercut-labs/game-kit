@@ -6,20 +6,20 @@
 # A real project leaves that option off; CMake clones game-kit at GIT_TAG into the build folder (needs git and network
 # at configure time). Put FETCHCONTENT_SOURCE_DIR_SAVE_BLOCK in a cache file for an offline build.
 #
-# save-block needs det-core for its checksum. The clone of game-kit holds both, and save-block finds det-core next to
-# itself. A project that also uses det-core on its own at another tag declares it first, before this one; save-block
-# then uses that one:
+# save-block needs integer-math for its checksum. The clone of game-kit holds both, and save-block finds integer-math
+# next to itself. A project that also uses integer-math on its own at another tag declares it first, before this one;
+# save-block then uses that one:
 #
-#   FetchContent_Declare(det_core GIT_REPOSITORY https://github.com/uppercut-labs/game-kit.git GIT_TAG det-core@1.0.0
-#                        GIT_SHALLOW TRUE SOURCE_SUBDIR packages/det-core)
-#   FetchContent_MakeAvailable(det_core)
+#   FetchContent_Declare(integer_math GIT_REPOSITORY https://github.com/uppercut-labs/game-kit.git
+#                        GIT_TAG integer-math@1.0.0 GIT_SHALLOW TRUE SOURCE_SUBDIR packages/integer-math)
+#   FetchContent_MakeAvailable(integer_math)
 cmake_minimum_required(VERSION 3.20)
 project(my_game_tests LANGUAGES C)
 
 include(FetchContent)
 FetchContent_Declare(save_block
   GIT_REPOSITORY https://github.com/uppercut-labs/game-kit.git
-  GIT_TAG        save-block@1.0.0
+  GIT_TAG        save-block@1.1.0
   GIT_SHALLOW    TRUE
   SOURCE_SUBDIR  packages/save-block)
 FetchContent_MakeAvailable(save_block)
