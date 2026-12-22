@@ -14,3 +14,4 @@ uv.lock
 .DS_Store
 .env*
 *.pem
+packages/*/modules/
