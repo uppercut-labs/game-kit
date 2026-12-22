@@ -27,11 +27,17 @@ export class ProcessTreeError extends Error {
   }
 }
 
+function hasCode(error: unknown, code: string): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
+}
+
 function posix(pid: number, signal: NodeJS.Signals | 0): boolean {
   try {
     return process.kill(-pid, signal);
   } catch (error: unknown) {
-    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ESRCH') return false;
+    if (hasCode(error, 'ESRCH')) return false;
+    // A probe that is refused still found the group.
+    if (signal === 0 && hasCode(error, 'EPERM')) return true;
     throw error;
   }
 }
@@ -103,7 +109,13 @@ async function stopWindows(target: TreeTarget, signal: NodeJS.Signals, graceMs: 
 }
 
 async function stopPosix(target: TreeTarget, signal: NodeJS.Signals, graceMs: number, tools: TreeTools): Promise<void> {
-  if (!tools.posix(target.pid, signal) || signal === 'SIGKILL') return;
+  try {
+    if (!tools.posix(target.pid, signal) || signal === 'SIGKILL') return;
+  } catch (error: unknown) {
+    // macOS also answers EPERM when every process in the group has ended but is not reaped yet, so wait before
+    // calling it a failure. A refusal that lasts is thrown by the SIGKILL below.
+    if (!hasCode(error, 'EPERM')) throw error;
+  }
 
   // A group may still contain children after the leader has exited.
   const deadline: number = performance.now() + graceMs;
