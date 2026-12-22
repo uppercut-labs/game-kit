@@ -2,12 +2,14 @@ import { createHash, type Hash } from 'node:crypto';
 import { createReadStream, statSync, type Stats } from 'node:fs';
 import { open, stat, type FileHandle } from 'node:fs/promises';
 import { assertNever } from './assert-never.js';
+import { detach } from './detach.js';
 import { isMissingFile } from './file-errors.js';
 
 /** The lowercase SHA-256 of the file, streamed so a large disc image need not fit in memory. */
 export async function fileSha256(path: string): Promise<string> {
   let hash: Hash = createHash('sha256');
-  for await (const chunk of createReadStream(path)) {
+  const stream: AsyncIterable<unknown> = createReadStream(path);
+  for await (const chunk of stream) {
     if (!Buffer.isBuffer(chunk)) throw new TypeError('Expected a binary file stream');
     hash.update(chunk);
   }
@@ -160,7 +162,7 @@ export function followLines(path: string, onLine: (line: string) => void, option
     if (state.kind !== 'following') return;
     inFlight = readSnapshot().catch(report);
     await inFlight;
-    if (state.kind === 'following') timer = setTimeout((): void => void tick(), intervalMs);
+    if (state.kind === 'following') timer = setTimeout((): void => detach(tick()), intervalMs);
   }
 
   function throwIfFailed(): void {
@@ -168,12 +170,12 @@ export function followLines(path: string, onLine: (line: string) => void, option
   }
 
   async function finish(): Promise<void> {
-    const drain: boolean = state.kind === 'following';
-    if (drain) state = { kind: 'stopped' };
+    const shouldDrain: boolean = state.kind === 'following';
+    if (shouldDrain) state = { kind: 'stopped' };
     if (timer !== undefined) clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);
     await inFlight;
-    if (drain && state.kind !== 'failed') await readSnapshot().catch(report);
+    if (shouldDrain && state.kind !== 'failed') await readSnapshot().catch(report);
     throwIfFailed();
   }
 
@@ -189,7 +191,7 @@ export function followLines(path: string, onLine: (line: string) => void, option
 
   if (state.kind === 'following') {
     signal?.addEventListener('abort', onAbort, { once: true });
-    timer = setTimeout((): void => void tick(), 0);
+    timer = setTimeout((): void => detach(tick()), 0);
   }
   return { stop };
 }

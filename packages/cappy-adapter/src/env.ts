@@ -1,15 +1,15 @@
 import { CappyAdapterError } from './errors.js';
 import { ENDPOINT_ENV, TOKEN_ENV } from './protocol.js';
 
-export interface LaunchEnvironment {
+export type LaunchEnvironment = {
   endpoint: string;
   token: string;
-}
+};
 
 /** Reads the endpoint and session token Cappy sets for a game it launches. Throws `NOT_LAUNCHED_BY_CAPPY` when either is missing. */
 export function readLaunchEnvironment(env: NodeJS.ProcessEnv = process.env): LaunchEnvironment {
-  const endpoint = env[ENDPOINT_ENV];
-  const token = env[TOKEN_ENV];
+  const endpoint: string | undefined = env[ENDPOINT_ENV];
+  const token: string | undefined = env[TOKEN_ENV];
   if (endpoint === undefined || endpoint === '' || token === undefined || token === '') {
     throw new CappyAdapterError('NOT_LAUNCHED_BY_CAPPY', `${ENDPOINT_ENV} and ${TOKEN_ENV} are not set; run this adapter through Cappy`);
   }
@@ -21,10 +21,9 @@ export function readLaunchEnvironment(env: NodeJS.ProcessEnv = process.env): Lau
  * value. Cappy passes a launch argument such as `--movie-dir {movieDir}` this way.
  */
 export function optionValue(argv: readonly string[], name: string): string | undefined {
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index] as string;
+  for (const [index, arg] of argv.entries()) {
     if (arg === name) {
-      const next = argv[index + 1];
+      const next: string | undefined = argv[index + 1];
       return next === undefined || next.startsWith('--') ? undefined : next;
     }
     if (arg.startsWith(`${name}=`)) return arg.slice(name.length + 1);

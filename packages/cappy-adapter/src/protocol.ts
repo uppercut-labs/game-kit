@@ -4,25 +4,25 @@
  */
 
 /** The only protocol version this package speaks. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION: 1 = 1;
 
 /** Environment variable that carries the WebSocket URL when Cappy launches a game. */
-export const ENDPOINT_ENV = 'CAPPY_ENDPOINT';
+export const ENDPOINT_ENV: 'CAPPY_ENDPOINT' = 'CAPPY_ENDPOINT';
 
 /** Environment variable that carries the per-launch session token the hello must echo. */
-export const TOKEN_ENV = 'CAPPY_SESSION_TOKEN';
+export const TOKEN_ENV: 'CAPPY_SESSION_TOKEN' = 'CAPPY_SESSION_TOKEN';
 
 /** Largest message Cappy accepts, in bytes. */
-export const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
+export const MAX_MESSAGE_BYTES: number = 4 * 1024 * 1024;
 
 /** Largest decoded replay payload that may travel inline; anything bigger goes by file. */
-export const MAX_INLINE_REPLAY_BYTES = 1024 * 1024;
+export const MAX_INLINE_REPLAY_BYTES: number = 1024 * 1024;
 
 /** Longest failure message Cappy accepts. */
-export const MAX_FAILURE_MESSAGE_LENGTH = 2000;
+export const MAX_FAILURE_MESSAGE_LENGTH: 2000 = 2000;
 
 /** Longest failure code Cappy accepts. */
-export const MAX_FAILURE_CODE_LENGTH = 128;
+export const MAX_FAILURE_CODE_LENGTH: 128 = 128;
 
 /**
  * Codes that Cappy sends in `reject` and `error` messages, and codes an adapter reports in `failed`. A failure code is
@@ -64,7 +64,7 @@ export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
 export type ParameterType = 'string' | 'number' | 'integer' | 'boolean';
 export type ParameterValue = string | number | boolean;
 
-export interface ScenarioParameterSpec {
+export type ScenarioParameterSpec = {
   type: ParameterType;
   description?: string;
   required?: boolean;
@@ -72,10 +72,10 @@ export interface ScenarioParameterSpec {
   enum?: readonly (string | number)[];
   minimum?: number;
   maximum?: number;
-}
+};
 
 /** One entry of the scenario registry an adapter sends after the welcome. */
-export interface ScenarioDefinition {
+export type ScenarioDefinition = {
   /** Stable lowercase id: letters a to z, digits, `_`, `.` and `-`, starting with a letter or digit. */
   id: string;
   name: string;
@@ -84,24 +84,24 @@ export interface ScenarioDefinition {
   /** Lowercase snake_case capability names the scenario needs. */
   requiredCapabilities?: readonly string[];
   metadata?: Readonly<Record<string, unknown>>;
-}
+};
 
-export interface InlineReplay {
+export type InlineReplay = {
   kind: 'inline';
   encoding: 'base64';
   data: string;
   sha256: string;
   format?: string;
-}
+};
 
-export interface FileReplay {
+export type FileReplay = {
   kind: 'file';
   /** Untrusted on Cappy's side: an adapter-supplied path never grants deletion authority. */
   path: string;
   sha256: string;
   bytes: number;
   format?: string;
-}
+};
 
 /** How a replay payload travels between Cappy and an adapter. Its contents belong to the adapter. */
 export type ReplayHandoff = InlineReplay | FileReplay;
@@ -109,14 +109,14 @@ export type ReplayHandoff = InlineReplay | FileReplay;
 /** The preset's presentation. Cappy defines `timeScale` (0.1 to 4) and `camera`; every other key is the adapter's own. */
 export type Presentation = Readonly<Record<string, unknown>>;
 
-export interface Identity {
+export type Identity = {
   name: string;
   version: string;
-}
+};
 
 // Adapter to Cappy
 
-export interface HelloMessage {
+export type HelloMessage = {
   type: 'hello';
   protocol: { min: number; max: number };
   token: string;
@@ -124,44 +124,53 @@ export interface HelloMessage {
   game: { id: string; name?: string };
   build?: string;
   capabilities: string[];
-}
+};
+
+export type ScenariosMessage = { type: 'scenarios'; scenarios: ScenarioDefinition[] };
+export type ReadyMessage = { type: 'ready'; op: string };
+export type StartedMessage = { type: 'started'; op: string };
+export type EventMessage = { type: 'event'; op: string; t: number; event: string; durationMs?: number; payload?: unknown };
+export type CompletedMessage = { type: 'completed'; op: string; result?: Record<string, unknown>; replay?: ReplayHandoff };
+export type FailedMessage = { type: 'failed'; op: string; code: string; message: string };
+export type PongMessage = { type: 'pong'; nonce: string };
 
 export type AdapterMessage =
-  | HelloMessage
-  | { type: 'scenarios'; scenarios: ScenarioDefinition[] }
-  | { type: 'ready'; op: string }
-  | { type: 'started'; op: string }
-  | { type: 'event'; op: string; t: number; event: string; durationMs?: number; payload?: unknown }
-  | { type: 'completed'; op: string; result?: Record<string, unknown>; replay?: ReplayHandoff }
-  | { type: 'failed'; op: string; code: string; message: string }
-  | { type: 'pong'; nonce: string };
+  HelloMessage | ScenariosMessage | ReadyMessage | StartedMessage | EventMessage | CompletedMessage | FailedMessage | PongMessage;
 
 // Cappy to adapter
 
-export type ControllerMessage =
-  | { type: 'welcome'; protocol: number; controller: Identity }
-  | { type: 'reject'; code: string; message: string }
-  | { type: 'list_scenarios' }
-  | {
-      type: 'prepare_scenario';
-      op: string;
-      scenario: string;
-      parameters: Readonly<Record<string, ParameterValue>>;
-      presentation?: Presentation;
-    }
-  | { type: 'record_start'; op: string }
-  | { type: 'prepare_replay'; op: string; replay: ReplayHandoff; presentation?: Presentation }
-  | { type: 'start'; op: string }
-  | { type: 'stop'; op: string }
-  | { type: 'cancel'; op: string }
-  | { type: 'ping'; nonce: string }
-  | { type: 'error'; code: string; message: string; op?: string };
+export type WelcomeMessage = { type: 'welcome'; protocol: number; controller: Identity };
+export type RejectMessage = { type: 'reject'; code: string; message: string };
+export type ListScenariosMessage = { type: 'list_scenarios' };
+export type PrepareScenarioMessage = {
+  type: 'prepare_scenario';
+  op: string;
+  scenario: string;
+  parameters: Readonly<Record<string, ParameterValue>>;
+  presentation?: Presentation;
+};
+export type RecordStartMessage = { type: 'record_start'; op: string };
+export type PrepareReplayMessage = { type: 'prepare_replay'; op: string; replay: ReplayHandoff; presentation?: Presentation };
+export type StartMessage = { type: 'start'; op: string };
+export type StopMessage = { type: 'stop'; op: string };
+export type CancelMessage = { type: 'cancel'; op: string };
+export type PingMessage = { type: 'ping'; nonce: string };
+export type ErrorMessage = { type: 'error'; code: string; message: string; op?: string };
+
+/** The messages that answer the hello. */
+export type HandshakeMessage = WelcomeMessage | RejectMessage;
+
+/** The messages that ask the adapter to do something once the handshake is over. */
+export type RequestMessage =
+  ListScenariosMessage | PrepareScenarioMessage | RecordStartMessage | PrepareReplayMessage | StartMessage | StopMessage | CancelMessage;
+
+export type ControllerMessage = HandshakeMessage | RequestMessage | PingMessage | ErrorMessage;
 
 /** What Cappy tells the adapter once the handshake succeeds. */
-export interface Welcome {
+export type Welcome = {
   protocol: number;
   controller: Identity;
-}
+};
 
 /** The fields Cappy accepts on a scenario and on a parameter spec. It refuses the whole scenario list for any other. */
 const SCENARIO_FIELDS = {
@@ -206,15 +215,15 @@ function checkParameterFields(scenarioId: string, name: string, spec: unknown): 
   }
 }
 
-const CAPABILITY_NAME = /^[a-z][a-z0-9_]{0,63}$/;
-const SCENARIO_ID = /^[a-z0-9][a-z0-9_.-]{0,127}$/;
-const PARAMETER_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const CAPABILITY_NAME: RegExp = /^[a-z][a-z0-9_]{0,63}$/;
+const SCENARIO_ID: RegExp = /^[a-z0-9][a-z0-9_.-]{0,127}$/;
+const PARAMETER_NAME: RegExp = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /** The pattern Cappy requires of operation ids. */
-export const OPERATION_ID = /^[A-Za-z0-9_-]{1,64}$/;
+export const OPERATION_ID: RegExp = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** The pattern Cappy requires of event names. */
-export const EVENT_NAME = /^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/;
+export const EVENT_NAME: RegExp = /^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/;
 
 /**
  * Checks a hello's capabilities and a scenario registry against the patterns Cappy enforces, so a bad registry fails
@@ -227,7 +236,7 @@ export function assertValidRegistry(capabilities: readonly string[], scenarios: 
       throw new TypeError(`capability "${name}" must be lowercase snake_case, starting with a letter`);
     }
   }
-  const seen = new Set<string>();
+  let seen: Set<string> = new Set<string>();
   for (const scenario of scenarios) {
     if (!SCENARIO_ID.test(scenario.id)) {
       throw new TypeError(`scenario id "${scenario.id}" must be lowercase letters, digits, "_", "." or "-"`);

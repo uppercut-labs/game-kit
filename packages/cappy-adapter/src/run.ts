@@ -1,9 +1,11 @@
-import { CappyAdapter, type CappyAdapterOptions } from './client.js';
-import { type LaunchEnvironment, readLaunchEnvironment } from './env.js';
+import { CappyAdapter } from './client.js';
+import type { CappyAdapterOptions } from './client.js';
+import { readLaunchEnvironment } from './env.js';
+import type { LaunchEnvironment } from './env.js';
 import { failureMessage } from './errors.js';
-import { type ProcessSupervisor } from './process.js';
+import type { ProcessSupervisor } from './process.js';
 
-export interface RunAdapterOptions extends Omit<CappyAdapterOptions, 'endpoint' | 'token'> {
+export type RunAdapterOptions = Omit<CappyAdapterOptions, 'endpoint' | 'token'> & {
   /** Where to read `CAPPY_ENDPOINT` and `CAPPY_SESSION_TOKEN`. Defaults to `process.env`. */
   env?: NodeJS.ProcessEnv;
   /** Processes to stop when the connection ends. */
@@ -12,7 +14,7 @@ export interface RunAdapterOptions extends Omit<CappyAdapterOptions, 'endpoint' 
   log?(line: string): void;
   /** Stop on SIGINT and SIGTERM. Defaults to true. */
   handleSignals?: boolean;
-}
+};
 
 /**
  * Runs an adapter as a game process: reads the launch environment, connects, waits until Cappy closes the connection
@@ -22,6 +24,7 @@ export interface RunAdapterOptions extends Omit<CappyAdapterOptions, 'endpoint' 
  */
 export async function runAdapter(options: RunAdapterOptions): Promise<number> {
   const log: (line: string) => void =
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- a log sink is called as a plain function
     options.log ??
     ((line: string): void => {
       process.stderr.write(`${line}\n`);

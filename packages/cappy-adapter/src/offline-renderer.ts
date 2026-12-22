@@ -1,19 +1,14 @@
 import { constants } from 'node:fs';
 import { copyFile, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { type AdapterHandler, type Operation, type OperationContext, type OperationResult, type ScenarioRequest } from './client.js';
+import type { AdapterHandler, Operation, OperationContext, OperationResult, ScenarioRequest } from './client.js';
 import { armDeadline, cancelledError, checkDelay, timeoutError } from './deadline.js';
 import { CappyAdapterError, failureMessage } from './errors.js';
-import {
-  inspectMovieFrames,
-  MOVIE_AUDIO_NAME,
-  type MovieFrameInventory,
-  type MovieLaunch,
-  movieFramePath,
-  readMovieLaunch,
-} from './movie.js';
-import { type ProcessOptions, ProcessSupervisor } from './process.js';
-import { type ScenarioDefinition } from './protocol.js';
+import { inspectMovieFrames, MOVIE_AUDIO_NAME, movieFramePath, readMovieLaunch } from './movie.js';
+import type { MovieFrameInventory, MovieLaunch } from './movie.js';
+import { ProcessSupervisor } from './process.js';
+import type { ProcessOptions } from './process.js';
+import type { ScenarioDefinition } from './protocol.js';
 
 type RenderProcessOptions = Omit<ProcessOptions, 'signal' | 'timeoutMs' | 'graceMs'>;
 
@@ -82,7 +77,7 @@ async function runRender(
   const signal: AbortSignal = AbortSignal.any([context.signal, deadline.signal]);
   let timedOut: boolean = false;
   let rejectAbort: (error: CappyAdapterError) => void = (): void => undefined;
-  const aborted: Promise<never> = new Promise<never>((_, reject: (error: CappyAdapterError) => void): void => {
+  const aborted: Promise<never> = new Promise<never>((_: (value: never) => void, reject: (error: CappyAdapterError) => void): void => {
     rejectAbort = reject;
   });
 
@@ -111,7 +106,7 @@ async function runRender(
           ? Promise.reject(abortError())
           : supervisor.run(command, args, { ...options, signal, graceMs });
         // Cleanup may interrupt work called and then abandoned by the renderer.
-        void running.catch((): void => undefined);
+        running.catch((): void => undefined);
         return running;
       },
     });

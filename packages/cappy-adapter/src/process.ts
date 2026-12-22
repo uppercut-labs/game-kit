@@ -1,11 +1,11 @@
 import { ChildProcess, spawn } from 'node:child_process';
 import path from 'node:path';
 import { armDeadline, cancelledError, checkDelay, timeoutError } from './deadline.js';
-import { type CappyAdapterError } from './errors.js';
+import type { CappyAdapterError } from './errors.js';
 import { ProcessTreeError, stopOwnedTree } from './process-tree.js';
 import { OutputRing } from './ring.js';
 
-export interface ProcessOptions {
+export type ProcessOptions = {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   /** How many trailing characters of output to keep. Defaults to 4000. */
@@ -22,21 +22,21 @@ export interface ProcessOptions {
   signal?: AbortSignal;
   /** Time allowed for graceful shutdown before forcing the owned tree. Defaults to 250 ms. */
   graceMs?: number;
-}
+};
 
-export interface ExitInfo {
+export type ExitInfo = {
   code: number | null;
   signal: NodeJS.Signals | null;
   /** Spawn, cleanup, deadline or cancellation failure. */
   error?: Error;
-}
+};
 
-export interface ManagedProcess {
+export type ManagedProcess = {
   readonly child: ChildProcess;
   readonly output: OutputRing;
   /** Settles after the process and its supervised cleanup finish. Never rejects. */
   readonly exit: Promise<ExitInfo>;
-}
+};
 
 export class ProcessExitError extends Error {
   readonly command: string;

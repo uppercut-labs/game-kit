@@ -1,9 +1,12 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { CappyAdapterError } from './errors.js';
-import { ERROR_CODES, type FileReplay, type InlineReplay, MAX_INLINE_REPLAY_BYTES, type ReplayHandoff } from './protocol.js';
+import { ERROR_CODES, MAX_INLINE_REPLAY_BYTES } from './protocol.js';
+import type { FileReplay, InlineReplay, ReplayHandoff } from './protocol.js';
 
-const sha256Hex = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+function sha256Hex(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
 
 /**
  * The bytes of a replay payload Cappy handed over. Checks the SHA-256, and the byte count for a file, and throws a
@@ -47,6 +50,6 @@ export function inlineReplay(bytes: Uint8Array, format?: string): InlineReplay {
 
 /** A replay handoff for a payload the adapter already wrote to `path`. Reads the file once for its size and SHA-256. */
 export async function fileReplay(path: string, format?: string): Promise<FileReplay> {
-  const bytes = await readFile(path);
+  const bytes: Buffer = await readFile(path);
   return { kind: 'file', path, sha256: sha256Hex(bytes), bytes: bytes.byteLength, ...(format === undefined ? {} : { format }) };
 }

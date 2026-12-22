@@ -1,8 +1,9 @@
 import { assertNever } from './assert-never.js';
-import { type ExtensionFields, type OperationContext, type OperationResult } from './client.js';
+import type { ExtensionFields, OperationContext, OperationResult } from './client.js';
 import { armDeadline, cancelledError, checkDelay, timeoutError } from './deadline.js';
 import { CappyAdapterError } from './errors.js';
-import { type FollowLinesOptions, type LineFollower, followLines } from './files.js';
+import { followLines } from './files.js';
+import type { FollowLinesOptions, LineFollower } from './files.js';
 import { ERROR_CODES } from './protocol.js';
 
 export type LogMatch = {
@@ -97,7 +98,7 @@ export async function followOperationLog(context: OperationContext, options: Fol
 
   return new Promise<void>((resolve: () => void, reject: (error: unknown) => void): void => {
     let state: State = { kind: 'waiting' };
-    let rules: readonly LogMarker[] = options.markers.map((marker: LogMarker): LogMarker => ({
+    const rules: readonly LogMarker[] = options.markers.map((marker: LogMarker): LogMarker => ({
       ...marker,
       pattern: new RegExp(marker.pattern.source, marker.pattern.flags),
     }));
@@ -124,7 +125,7 @@ export async function followOperationLog(context: OperationContext, options: Fol
       disarmStart();
       disarmWhole();
       context.signal.removeEventListener('abort', abort);
-      void finalize(terminal).then(resolve, reject);
+      finalize(terminal).then(resolve, reject);
     }
 
     function fail(error: unknown): void {
@@ -177,7 +178,7 @@ export async function followOperationLog(context: OperationContext, options: Fol
     }
 
     // Subscribe once; an abandoned writer rejection must not become an unhandled rejection.
-    if (options.writerDone !== undefined) void options.writerDone.then(writerExited).catch(fail);
+    if (options.writerDone !== undefined) options.writerDone.then(writerExited).catch(fail);
     if (context.signal.aborted) {
       abort();
       return;
