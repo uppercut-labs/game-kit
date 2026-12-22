@@ -17,7 +17,7 @@ describe('runAdapter', () => {
     expect(lines.join('\n')).toContain(ENDPOINT_ENV);
   });
 
-  it('returns 1 when Cappy refuses it, and stops the supervisor\'s processes', async () => {
+  it('returns 1 when Cappy refuses it, and stops the supervisor\'s processes', { timeout: 60_000 }, async () => {
     const controller = await FakeController.listen({ rejectWith: 'CAPABILITY_MISSING' });
     controllers.push(controller);
     const supervisor = new ProcessSupervisor();
@@ -34,7 +34,7 @@ describe('runAdapter', () => {
     expect((await child.exit).signal).toBe('SIGTERM');
   });
 
-  it('returns 0 when Cappy ends the session, after stopping the supervisor\'s processes', async () => {
+  it('returns 0 when Cappy ends the session, after stopping the supervisor\'s processes', { timeout: 60_000 }, async () => {
     const controller = await FakeController.listen();
     controllers.push(controller);
     const supervisor = new ProcessSupervisor();

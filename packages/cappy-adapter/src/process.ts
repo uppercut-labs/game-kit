@@ -138,6 +138,7 @@ export class ProcessSupervisor {
     const raw: ProcessSettlement = settlement();
     let rootExited: boolean = false;
     let stopping: Promise<void> | undefined;
+    let forcedBy: NodeJS.Signals | undefined;
     let interrupted: CappyAdapterError | undefined;
     let cleanupFailed: ProcessTreeError | undefined;
     const pid: number | undefined = child.pid;
@@ -145,7 +146,8 @@ export class ProcessSupervisor {
     function requestStop(initial: NodeJS.Signals, issue?: CappyAdapterError): void {
       if (stopping !== undefined || pid === undefined) return;
       interrupted = issue;
-      stopping = stopOwnedTree({ pid, platform, rootExited: (): boolean => rootExited }, initial, graceMs).catch((error: unknown): void => {
+      const onForce: () => void = (): void => { forcedBy = initial; };
+      stopping = stopOwnedTree({ pid, platform, rootExited: (): boolean => rootExited, onForce }, initial, graceMs).catch((error: unknown): void => {
         cleanupFailed = error instanceof ProcessTreeError ? error : new ProcessTreeError(error);
         // Surface a cleanup refusal even if the OS declined to deliver a signal.
         raw.resolve({ code: null, signal: null });
@@ -168,7 +170,8 @@ export class ProcessSupervisor {
     child.once('exit', (code: number | null, stoppedBy: NodeJS.Signals | null): void => {
       rootExited = true;
       disarm();
-      raw.resolve({ code, signal: stoppedBy });
+      // Windows has no signals. Say which stop ended the process, as Node does for its own kill().
+      raw.resolve(forcedBy !== undefined && code === 1 ? { code: null, signal: forcedBy } : { code, signal: stoppedBy });
     });
 
     const exit: Promise<ExitInfo> = raw.finished.then(async (info: ExitInfo): Promise<ExitInfo> => {

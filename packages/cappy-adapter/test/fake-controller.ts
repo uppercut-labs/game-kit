@@ -211,6 +211,14 @@ export class FakeController {
     return op;
   }
 
+  /** Begins an operation with an unchecked request, and returns its operation id. */
+  beginUnchecked(request: Record<string, unknown>): string {
+    const op = this.newOp();
+    this.states.set(op, 'preparing');
+    this.sendText(JSON.stringify({ ...request, op }));
+    return op;
+  }
+
   recordStart(): string {
     const op = this.newOp();
     this.states.set(op, 'starting');

@@ -165,6 +165,8 @@ export class CappyAdapter {
   private socket: WebSocketLike | undefined;
   private welcomed = false;
   private active: Active | undefined;
+  /** The operation that ended last. Nothing more is sent about it. */
+  private endedOp: string | undefined;
   private resolveClosed: () => void = () => undefined;
 
   constructor(options: CappyAdapterOptions) {
@@ -275,9 +277,11 @@ export class CappyAdapter {
     if (packet.kind === 'invalid') {
       const current: Active | undefined = this.active;
       const code: string = ERROR_CODES.PROTOCOL_INVALID_MESSAGE;
-      // In v1 the adapter can reply only for an operation it can identify. An unsolicited
-      // adapter "error" message is not part of the wire schema and would itself be rejected.
+      // In v1 the adapter can reply only for an operation it can identify: `failed` ends the one the packet names, even
+      // when the packet is the request that would have begun it. Without an op there is no legal reply. Cappy rejects an
+      // adapter "error" message, and one sent during an operation fails that operation.
       if (current !== undefined && current.op === packet.op) void this.failActive(current, code, packet.reason);
+      else if (this.welcomed && packet.op !== undefined && packet.op !== this.endedOp) this.fail(packet.op, code, packet.reason);
       this.reportControllerIssue(code, packet.reason, packet.op);
       return;
     }
@@ -543,6 +547,7 @@ export class CappyAdapter {
 
   private async finish(active: Active, reason: DisposeReason): Promise<void> {
     if (this.active === active) this.active = undefined;
+    this.endedOp = active.op;
     if (!active.abort.signal.aborted) active.abort.abort();
     const operation = active.operation;
     active.operation = undefined;

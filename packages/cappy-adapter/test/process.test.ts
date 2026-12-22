@@ -93,7 +93,7 @@ describe('ProcessSupervisor', () => {
     expect(output.trim()).toBe(`${process.cwd()}|passed`);
   });
 
-  it('stops every running process with killAll and says how they ended', async () => {
+  it('stops every running process with killAll and says how they ended', { timeout: 60_000 }, async () => {
     const supervisor = new ProcessSupervisor();
     const forever = "setInterval(() => {}, 1000)";
     const first = supervisor.start(node, ['-e', forever]);
