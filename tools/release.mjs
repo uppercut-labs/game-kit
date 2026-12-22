@@ -19,8 +19,6 @@ const args = process.argv.slice(2);
 const draft = args.includes('--draft');
 const folders = args.filter((arg) => arg !== '--draft');
 const NPM_WAIT_MS = 10 * 60_000;
-/** The package that holds every module, named after the repository. */
-const kit = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name;
 
 function run(command, commandArgs, { capture = false } = {}) {
   // npm is a .cmd file on Windows, which spawn only starts through a shell.
@@ -32,7 +30,7 @@ function run(command, commandArgs, { capture = false } = {}) {
 
 async function publishedShasum(name, version) {
   const response = await fetch(`https://registry.npmjs.org/${name.replace('/', '%2f')}`, { cache: 'no-store' });
-  if (!response.ok) throw new Error(`npm answered ${response.status} for ${name}; a new npm name needs the owner, see RELEASING.md`);
+  if (!response.ok) throw new Error(`npm answered ${response.status} for ${name}; a new package needs its first version and trusted publisher set up, see RELEASING.md`);
   return (await response.json()).versions[version]?.dist.shasum ?? null;
 }
 
@@ -46,15 +44,13 @@ async function waitForNpm({ name, version, shasum }) {
 }
 
 if (!folders.length) throw new Error('Name at least one package folder, for example: node tools/release.mjs static-file-server');
-if (!folders.includes(kit)) throw new Error(`Release ${kit} too, because it carries a copy of every module: node tools/release.mjs ${folders.join(' ')} ${kit}`);
 if (run('git', ['status', '--porcelain'], { capture: true })) throw new Error('The working tree is not clean.');
 run('git', ['fetch', '--quiet', 'origin', 'main']);
 const commit = run('git', ['rev-parse', 'HEAD'], { capture: true });
 run('git', ['merge-base', '--is-ancestor', commit, 'origin/main']);
 
 const packages = folders.map((folder) => ({ folder, ...JSON.parse(readFileSync(join(root, 'packages', folder, 'package.json'), 'utf8')) }));
-for (const { name, version, private: isPrivate } of packages) {
-  if (isPrivate) throw new Error(`${name} has no npm name of its own; it ships in ${kit}, so release only ${kit}`);
+for (const { name, version } of packages) {
   if (await publishedShasum(name, version)) throw new Error(`${name}@${version} is already on npm; bump its version first`);
 }
 
