@@ -1,6 +1,6 @@
 # save-block
 
-> **Moved to Uppercut Engine.** This package now lives in Uppercut Engine, in `engine/include/uce/save.h` and the `save_*.h` headers beside it, and takes the engine's version and licence. It is no longer developed here. Its release tags (save-block@1.0.0) stay and still resolve, so existing pins keep working under the MIT licence; use them until the engine is released.
+> **Moved to Uppercut Engine.** This package now lives in Uppercut Engine, in `engine/include/uce/save.h` and the `save_*.h` headers beside it, and takes the engine's version and licence. It is no longer developed here. Its release tags (save-block@1.0.0 and save-block@1.1.0) stay and still resolve, so existing pins keep working under the MIT licence; use them until the engine is released.
 
 Saved data that survives a power cut, a wrong disc and a bad card. A game gives this package its settings or progress
 as a block of bytes and two storage callbacks; it keeps the block in two alternating slots, each a versioned record with
@@ -11,7 +11,7 @@ until the new one has verified.
 It has no platform code: storage is the caller's `read` and `write` callbacks (a file, a memory-card slot, EEPROM,
 battery RAM), so the same logic runs on a console and, with the RAM storage in the package, in a plain unit test.
 
-Version 1.0.0. C (C99) with CMake, no platform headers. Uses [det-core](../det-core) for FNV-1a. MIT licence.
+Version 1.1.0. C (C99) with CMake, no platform headers. Uses [integer-math](../integer-math) for FNV-1a. MIT licence.
 
 ## Install
 
@@ -22,7 +22,7 @@ This is a C library, so it is not on a package index. A project takes it at a re
 include(FetchContent)
 FetchContent_Declare(save_block
   GIT_REPOSITORY https://github.com/uppercut-labs/game-kit.git
-  GIT_TAG        save-block@1.0.0
+  GIT_TAG        save-block@1.1.0
   GIT_SHALLOW    TRUE
   SOURCE_SUBDIR  packages/save-block)
 FetchContent_MakeAvailable(save_block)
@@ -34,12 +34,16 @@ target_link_libraries(my-game PRIVATE save_block::save_block)
 `-DFETCHCONTENT_SOURCE_DIR_SAVE_BLOCK=<a checkout of game-kit>`. A project that vendors the folder uses
 `add_subdirectory(<path>/save-block)`.
 
-**det-core.** save-block gets its checksum from det-core and finds it in this order: a `det_core::det_core` target the
-project already made (declare det-core first with its own `FetchContent_Declare` at the tag you want and save-block
-uses that one); then the `det-core` folder next to it (a clone or checkout of game-kit has both); then a download of
-`det-core@1.0.0` (when the folder was packed on its own; needs git and network, or
-`-DFETCHCONTENT_SOURCE_DIR_DET_CORE=<a checkout of game-kit>`). A build system other than CMake needs `include/` of both
-packages on the include path, and `src/record.c`, `src/arcade.c` and optionally `src/memory.c` compiled.
+**integer-math.** save-block gets its checksum from integer-math and finds it in this order: an
+`integer_math::integer_math` target the project already made (declare integer-math first with its own
+`FetchContent_Declare` at the tag you want and save-block uses that one); then the `integer-math` folder next to it (a
+clone or checkout of game-kit has both); then a download of `integer-math@1.0.0` (when the folder was packed on its own;
+needs git and network, or `-DFETCHCONTENT_SOURCE_DIR_INTEGER_MATH=<a checkout of game-kit>`). A build system other than
+CMake needs `include/` of save-block, integer-math and [console-int-types](../console-int-types) on the include path, and
+`src/record.c`, `src/arcade.c` and optionally `src/memory.c` compiled.
+
+1.1.0 changes only where the checksum comes from. The API, the record and its checksum are those of 1.0.0, so existing
+saves load.
 
 ## The record
 
@@ -189,6 +193,17 @@ bytes (checksum worked out by an independent program), flip every single bit of 
 cut a record at every length, and run the save and load cases that matter on real devices: alternation, a torn write, a
 medium that reads back different, a card that disappears, a newer game's save, the sequence wrapping past 4294967295,
 and the half-way point of the sequence circle.
+
+## Tested
+
+At 1.1.0:
+
+| System | Toolchain | Result |
+| --- | --- | --- |
+| Windows 11 x64 | clang 22.1, CMake 4.3, Ninja 1.13, `build-and-test.ps1` and the example consumer | pass |
+| Apple silicon macOS 27.0 | Apple clang 21.0.0, CMake 4.5.1, Ninja 1.13.2, `build-and-test.sh` and the example consumer | pass |
+| Linux x86-64 (Ubuntu 24.04, in a container) | gcc 13.3 and clang 18.1, 64-bit and 32-bit builds; both under AddressSanitizer and UBSan | pass |
+| Linux x86-64 (Debian 13, in a container) | gcc 14.2 and clang 19.1, 64-bit and 32-bit builds; both under AddressSanitizer and UBSan; `tools/check-c.sh` | pass |
 
 ## Licence
 
