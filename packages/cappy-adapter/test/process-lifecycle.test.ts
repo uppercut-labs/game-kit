@@ -246,3 +246,22 @@ describe('supervisor boundaries', (): void => {
     expect(supervisor.size).toBe(0);
   });
 });
+
+describe('a POSIX group that has ended but is not reaped yet', (): void => {
+  const target: processTree.TreeTarget = { pid: 4242, platform: 'darwin', rootExited: (): boolean => true };
+  const refusal = (code: string): Error => Object.assign(new Error(`kill ${code}`), { code });
+
+  // macOS answers EPERM, not ESRCH, until the last member is reaped.
+  for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
+    it(`counts as stopped by ${signal} once it is reaped`, async (): Promise<void> => {
+      let refusals: number = 3;
+      vi.spyOn(process, 'kill').mockImplementation((): never => { throw refusal(refusals-- > 0 ? 'EPERM' : 'ESRCH'); });
+      await expect(processTree.stopOwnedTree(target, signal, 1_000)).resolves.toBeUndefined();
+    });
+  }
+
+  it('is a failed cleanup when the refusal outlasts the grace period', async (): Promise<void> => {
+    vi.spyOn(process, 'kill').mockImplementation((): never => { throw refusal('EPERM'); });
+    await expect(processTree.stopOwnedTree(target, 'SIGTERM', 50)).rejects.toThrow(processTree.ProcessTreeError);
+  });
+});
