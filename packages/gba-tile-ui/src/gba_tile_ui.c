@@ -3,15 +3,48 @@
 
 #include <string.h>
 
+/* The inline functions of the header, as ordinary functions too. */
+extern inline uint16_t gtu_entry(uint16_t tile, uint8_t palette, unsigned flags);
+extern inline void gtu_set_entry(GtuUi *ui, unsigned bg, int x, int y, uint16_t entry);
+extern inline void gtu_set_tile(GtuUi *ui, unsigned bg, int x, int y, uint16_t tile, uint8_t palette, unsigned flags);
+extern inline void gtu_set_sprite(GtuUi *ui, unsigned index, int x, int y, uint16_t tile, uint8_t palette,
+                                  GtuSpriteSize size, uint8_t priority, unsigned flags);
+
+/* Two map entries, or half an OAM entry, at once. The arrays are word aligned wherever this is used. */
+#if defined(__GNUC__)
+#define GTU_WORDS 1
+typedef uint32_t __attribute__((may_alias)) GtuWord;
+#endif
+
 void gtu_init(GtuUi *ui)
 {
     memset(ui, 0, sizeof *ui);
+#if defined(GTU_CLIP_COLUMNS)
+    ui->clip_columns = GTU_CLIP_COLUMNS;
+    ui->clip_rows = GTU_CLIP_ROWS;
+#else
     ui->clip_columns = GTU_MAP_COLUMNS;
     ui->clip_rows = GTU_MAP_ROWS;
+#endif
     ui->text_columns = GTU_VISIBLE_COLUMNS;
     ui->text_rows = GTU_VISIBLE_ROWS;
     gtu_hide_all_sprites(ui);
     gtu_mark_all_dirty(ui);
+}
+
+static void index_glyphs(GtuUi *ui)
+{
+    const char *glyphs = ui->glyphs;
+    unsigned i;
+    memset(ui->glyph_index, 0, sizeof ui->glyph_index);
+    ui->indexed_glyphs = NULL;
+    if (!glyphs) return;
+    for (i = 0; glyphs[i] != '\0'; ++i) {
+        const unsigned char ch = (unsigned char)glyphs[i];
+        if (i >= 255) return; /* a place that does not fit a byte: leave this font to the search */
+        if (ch < 128 && ui->glyph_index[ch] == 0) ui->glyph_index[ch] = (uint8_t)(i + 1);
+    }
+    ui->indexed_glyphs = glyphs;
 }
 
 void gtu_set_font(GtuUi *ui, const char *glyphs, uint16_t font_base, uint16_t unknown_tile)
@@ -19,12 +52,19 @@ void gtu_set_font(GtuUi *ui, const char *glyphs, uint16_t font_base, uint16_t un
     ui->glyphs = glyphs;
     ui->font_base = font_base;
     ui->unknown_tile = unknown_tile;
+    index_glyphs(ui);
 }
 
 void gtu_set_clip(GtuUi *ui, uint8_t columns, uint8_t rows)
 {
+#if defined(GTU_CLIP_COLUMNS)
+    (void)ui;
+    (void)columns;
+    (void)rows;
+#else
     ui->clip_columns = columns > GTU_MAP_COLUMNS ? GTU_MAP_COLUMNS : columns;
     ui->clip_rows = rows > GTU_MAP_ROWS ? GTU_MAP_ROWS : rows;
+#endif
 }
 
 void gtu_set_text_area(GtuUi *ui, uint8_t columns, uint8_t rows)
@@ -33,50 +73,47 @@ void gtu_set_text_area(GtuUi *ui, uint8_t columns, uint8_t rows)
     ui->text_rows = rows > GTU_MAP_ROWS ? GTU_MAP_ROWS : rows;
 }
 
-uint16_t gtu_entry(uint16_t tile, uint8_t palette, unsigned flags)
-{
-    uint16_t entry = (uint16_t)(tile & 0x03ffu);
-    if (flags & GTU_HFLIP) entry |= 0x0400u;
-    if (flags & GTU_VFLIP) entry |= 0x0800u;
-    entry |= (uint16_t)((unsigned)(palette & 0x0fu) << 12);
-    return entry;
-}
-
 uint16_t gtu_glyph_tile(const GtuUi *ui, char ch)
 {
     const char *found;
     if (!ui->glyphs || ch == '\0') return ui->unknown_tile;
+    if (ui->glyphs == ui->indexed_glyphs && (unsigned char)ch < 128) {
+        const unsigned place = ui->glyph_index[(unsigned char)ch];
+        return place ? (uint16_t)(ui->font_base + place - 1u) : ui->unknown_tile;
+    }
     found = strchr(ui->glyphs, ch);
     return found ? (uint16_t)(ui->font_base + (uint16_t)(found - ui->glyphs)) : ui->unknown_tile;
 }
 
 /* ---- maps ---- */
 
-static void store(GtuUi *ui, unsigned bg, int cell, uint16_t entry)
+/* True if any of count cells differs from entry; then all of them are written. A run that is already right is only read. */
+static bool store_run(uint16_t *cells, unsigned count, uint16_t entry)
 {
-    if (ui->maps[bg][cell] != entry) {
-        ui->maps[bg][cell] = entry;
-        ui->map_dirty[bg] = true;
+    unsigned i = 0;
+    while (i < count && cells[i] == entry) ++i;
+    if (i == count) return false;
+#if defined(GTU_WORDS)
+    if (i & 1u) --i; /* the cell before is already right */
+    if (((uintptr_t)cells & 3u) == 0) {
+        const GtuWord pair = (GtuWord)entry << 16 | entry;
+        GtuWord *word = (GtuWord *)(void *)(cells + i);
+        unsigned pairs = (count - i) >> 1;
+        for (; pairs >= 8; pairs -= 8, word += 8) {
+            word[0] = pair; word[1] = pair; word[2] = pair; word[3] = pair;
+            word[4] = pair; word[5] = pair; word[6] = pair; word[7] = pair;
+        }
+        for (; pairs; --pairs) *word++ = pair;
+        i = count & ~1u;
     }
+#endif
+    for (; i < count; ++i) cells[i] = entry;
+    return true;
 }
 
 void gtu_clear_map(GtuUi *ui, unsigned bg, uint16_t tile, uint8_t palette)
 {
-    int cell;
-    const uint16_t entry = gtu_entry(tile, palette, 0);
-    if (bg >= GTU_MAP_COUNT) return;
-    for (cell = 0; cell < GTU_MAP_CELLS; ++cell) store(ui, bg, cell, entry);
-}
-
-void gtu_set_entry(GtuUi *ui, unsigned bg, int x, int y, uint16_t entry)
-{
-    if (bg >= GTU_MAP_COUNT || x < 0 || y < 0 || x >= ui->clip_columns || y >= ui->clip_rows) return;
-    store(ui, bg, y * GTU_MAP_COLUMNS + x, entry);
-}
-
-void gtu_set_tile(GtuUi *ui, unsigned bg, int x, int y, uint16_t tile, uint8_t palette, unsigned flags)
-{
-    gtu_set_entry(ui, bg, x, y, gtu_entry(tile, palette, flags));
+    if (bg < GTU_MAP_COUNT && store_run(ui->maps[bg], GTU_MAP_CELLS, gtu_entry(tile, palette, 0))) ui->map_dirty[bg] = true;
 }
 
 uint16_t gtu_get_entry(const GtuUi *ui, unsigned bg, int x, int y)
@@ -87,18 +124,26 @@ uint16_t gtu_get_entry(const GtuUi *ui, unsigned bg, int x, int y)
 
 void gtu_fill(GtuUi *ui, unsigned bg, int x, int y, int width, int height, uint16_t tile, uint8_t palette)
 {
-    int row, column;
     const uint16_t entry = gtu_entry(tile, palette, 0);
-    for (row = 0; row < height; ++row)
-        for (column = 0; column < width; ++column) gtu_set_entry(ui, bg, x + column, y + row, entry);
+    const int columns = (int)GTU_CLIP_WIDTH(ui), rows = (int)GTU_CLIP_HEIGHT(ui);
+    if (bg >= GTU_MAP_COUNT || width <= 0 || height <= 0) return;
+    /* cut the rectangle to the clip; no step can overflow, since a negative start only shortens a positive size */
+    if (x < 0) { width += x; x = 0; }
+    if (y < 0) { height += y; y = 0; }
+    if (width <= 0 || x >= columns || y >= rows) return;
+    if (width > columns - x) width = columns - x;
+    if (height > rows - y) height = rows - y;
+    for (; height > 0; --height, ++y)
+        if (store_run(&ui->maps[bg][y * GTU_MAP_COLUMNS + x], (unsigned)width, entry)) ui->map_dirty[bg] = true;
 }
 
 void gtu_load_map(GtuUi *ui, unsigned bg, const uint16_t *entries, size_t count)
 {
-    size_t i;
     if (bg >= GTU_MAP_COUNT || !entries) return;
     if (count > GTU_MAP_CELLS) count = GTU_MAP_CELLS;
-    for (i = 0; i < count; ++i) store(ui, bg, (int)i, entries[i]);
+    if (memcmp(ui->maps[bg], entries, count * sizeof *entries) == 0) return;
+    memcpy(ui->maps[bg], entries, count * sizeof *entries);
+    ui->map_dirty[bg] = true;
 }
 
 /* ---- text ---- */
@@ -106,17 +151,40 @@ void gtu_load_map(GtuUi *ui, unsigned bg, const uint16_t *entries, size_t count)
 void gtu_text(GtuUi *ui, unsigned bg, int x, int y, const char *text, uint8_t palette)
 {
     const int origin = x;
+    const unsigned columns = ui->text_columns < GTU_CLIP_WIDTH(ui) ? ui->text_columns : GTU_CLIP_WIDTH(ui);
+    const int rows = (int)(ui->text_rows < GTU_CLIP_HEIGHT(ui) ? ui->text_rows : GTU_CLIP_HEIGHT(ui));
+    const uint16_t bank = gtu_entry(0, palette, 0);
+    const uint8_t *const index = ui->glyphs && ui->glyphs == ui->indexed_glyphs ? ui->glyph_index : NULL;
+    const unsigned before_font = ui->font_base - 1u;
+    const char skipped = ui->skip_spaces ? ' ' : '\0';
+    bool changed = false;
+    unsigned char ch;
     if (!text || bg >= GTU_MAP_COUNT) return;
-    for (; *text != '\0' && y < ui->text_rows; ++text) {
-        if (*text == '\n') {
+    for (; (ch = (unsigned char)*text) != '\0' && y < rows; ++text) {
+        if (ch == '\n') {
             x = origin;
             ++y;
             continue;
         }
-        if (x >= 0 && x < ui->text_columns && y >= 0 && !(ui->skip_spaces && *text == ' '))
-            gtu_set_tile(ui, bg, x, y, gtu_glyph_tile(ui, *text), palette, 0);
+        if ((unsigned)x < columns && y >= 0 && (char)ch != skipped) {
+            uint16_t *cell = &ui->maps[bg][y * GTU_MAP_COLUMNS + x];
+            unsigned tile;
+            uint16_t entry;
+            if (index && ch < 128) {
+                tile = index[ch];
+                tile = tile ? before_font + tile : ui->unknown_tile;
+            } else {
+                tile = gtu_glyph_tile(ui, (char)ch);
+            }
+            entry = (uint16_t)(bank | (tile & 0x03ffu));
+            if (*cell != entry) {
+                *cell = entry;
+                changed = true;
+            }
+        }
         ++x;
     }
+    if (changed) ui->map_dirty[bg] = true;
 }
 
 void gtu_center(GtuUi *ui, unsigned bg, int y, const char *text, uint8_t palette)
@@ -151,41 +219,39 @@ void gtu_clear_text_rect(GtuUi *ui, unsigned bg, int x, int y, int width, int he
 
 /* ---- sprites ---- */
 
-static void store_obj(GtuUi *ui, unsigned index, uint16_t a0, uint16_t a1, uint16_t a2)
+void gtu_hide_sprite(GtuUi *ui, unsigned index)
 {
-    GtuObj *o = &ui->oam[index];
-    if (o->attr0 != a0 || o->attr1 != a1 || o->attr2 != a2 || o->fill != 0) {
-        o->attr0 = a0;
-        o->attr1 = a1;
-        o->attr2 = a2;
+    GtuObj *o;
+    if (index >= GTU_OAM_COUNT) return;
+    o = &ui->oam[index];
+    if (o->attr0 != GTU_ATTR0_DISABLED || o->attr1 != 0 || o->attr2 != 0 || o->fill != 0) {
+        o->attr0 = GTU_ATTR0_DISABLED;
+        o->attr1 = 0;
+        o->attr2 = 0;
         o->fill = 0;
         ui->oam_dirty = true;
     }
 }
 
-void gtu_hide_sprite(GtuUi *ui, unsigned index)
-{
-    if (index >= GTU_OAM_COUNT) return;
-    store_obj(ui, index, GTU_ATTR0_DISABLED, 0, 0);
-}
-
 void gtu_hide_all_sprites(GtuUi *ui)
 {
+#if defined(GTU_WORDS)
+    static const GtuObj hidden = {GTU_ATTR0_DISABLED, 0, 0, 0};
+    const GtuWord low = ((const GtuWord *)(const void *)&hidden)[0]; /* attr0 and attr1; the other half is zero */
+    GtuWord *word = (GtuWord *)(void *)ui->oam, *const end = word + GTU_OAM_COUNT * 2;
+    bool changed = false;
+    for (; word != end; word += 2) {
+        if (word[0] != low || word[1] != 0) {
+            word[0] = low;
+            word[1] = 0;
+            changed = true;
+        }
+    }
+    if (changed) ui->oam_dirty = true;
+#else
     unsigned i;
     for (i = 0; i < GTU_OAM_COUNT; ++i) gtu_hide_sprite(ui, i);
-}
-
-void gtu_set_sprite(GtuUi *ui, unsigned index, int x, int y, uint16_t tile, uint8_t palette, GtuSpriteSize size,
-                    uint8_t priority, unsigned flags)
-{
-    uint16_t a0, a1, a2;
-    if (index >= GTU_OAM_COUNT) return;
-    a0 = (uint16_t)(y & 0x00ff);
-    a1 = (uint16_t)(((unsigned)size & 3u) << 14 | ((unsigned)x & 0x01ffu));
-    if (flags & GTU_HFLIP) a1 |= 0x1000u;
-    if (flags & GTU_VFLIP) a1 |= 0x2000u;
-    a2 = (uint16_t)((tile & 0x03ffu) | ((unsigned)(priority & 3u) << 10) | ((unsigned)(palette & 15u) << 12));
-    store_obj(ui, index, a0, a1, a2);
+#endif
 }
 
 /* ---- dirty flags ---- */
