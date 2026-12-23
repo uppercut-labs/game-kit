@@ -1,4 +1,4 @@
--- The Lua half of uppercut-flycast-driver: a vblank loop, pad input, memory dumps and captures for Flycast.
+-- The Lua half of flycast-driver: a vblank loop, pad input, memory dumps and captures for Flycast.
 -- A run ends with done.flag (the script finished) or err.flag (anything else) in the run's output folder.
 --
 -- Flycast has no screenshot or audio capture in its own Lua API. screenshot, movieFrame and startAudio need a build

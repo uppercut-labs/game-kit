@@ -1,5 +1,5 @@
 {
-  "name": "@uppercut-labs/uppercut-flycast-driver",
+  "name": "@uppercut-labs/flycast-driver",
   "version": "1.0.0",
   "description": "Drives Flycast from a Lua script for Dreamcast and NAOMI captures: a vblank loop with pad input, memory dumps, screenshots and done or error flags, a Node runner that stops its own process tree, and a frame-exact renderer for Cappy.",
   "license": "MIT",
@@ -37,12 +37,12 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/uppercut-labs/game-kit.git",
-    "directory": "packages/uppercut-flycast-driver"
+    "directory": "packages/flycast-driver"
   },
   "bugs": {
     "url": "https://github.com/uppercut-labs/game-kit/issues"
   },
-  "homepage": "https://github.com/uppercut-labs/game-kit/tree/main/packages/uppercut-flycast-driver#readme",
+  "homepage": "https://github.com/uppercut-labs/game-kit/tree/main/packages/flycast-driver#readme",
   "engines": {
     "node": ">=22"
   },

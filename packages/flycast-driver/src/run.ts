@@ -68,7 +68,7 @@ export interface RunControls {
 
 function entryScript(job: LuaValue, script: string): string {
   return [
-    '-- Written by uppercut-flycast-driver for one run.',
+    '-- Written by flycast-driver for one run.',
     `local Driver = dofile(${luaValue(DRIVER_LUA)})`,
     `local job = ${luaValue(job)}`,
     'local driver = Driver.new(job)',

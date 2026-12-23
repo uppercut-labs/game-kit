@@ -233,7 +233,7 @@ const session = await launchEmulator(
 await session.exited;
 ```
 
-The sibling package `uppercut-flycast-driver` runs a Lua script this way and records frames for Cappy.
+The sibling package `flycast-driver` runs a Lua script this way and records frames for Cappy.
 
 ## The line reader
 

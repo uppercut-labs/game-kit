@@ -1,9 +1,9 @@
-# @uppercut-labs/uppercut-flycast-driver
+# @uppercut-labs/flycast-driver
 
 Drives [Flycast](https://github.com/flyinghead/flycast) from a Lua script for Dreamcast and NAOMI captures. The Lua half runs your script once a vblank with pad input, memory reads and captures. The Node half starts Flycast muted in a folder of its own, waits for the script's `done.flag` or `err.flag`, stops the process tree it started, and can act as a frame-exact renderer for [Cappy](https://github.com/uppercut-labs/cappy). No game logic lives here: your script and your adapter hold it.
 
 ```sh
-npm install @uppercut-labs/uppercut-flycast-driver
+npm install @uppercut-labs/flycast-driver
 ```
 
 It needs Node 22 or later and a Flycast you supply. No emulator, BIOS or game is bundled.
@@ -23,7 +23,7 @@ Without them the run fails with a message that says which one is missing.
 ## A scripted run
 
 ```ts
-import { readFlycastEnv, runFlycastScript } from '@uppercut-labs/uppercut-flycast-driver';
+import { readFlycastEnv, runFlycastScript } from '@uppercut-labs/flycast-driver';
 
 const env = readFlycastEnv(); // FLYCAST_BIN, FLYCAST_CONTENT, FLYCAST_WORK_DIR, FLYCAST_BIOS_DIR
 const result = await runFlycastScript({
@@ -77,7 +77,7 @@ Lua's file functions on Windows take paths in the system code page, so keep the 
 
 ```ts
 import { runAdapter } from '@uppercut-labs/cappy-adapter';
-import { createFlycastRenderer, readFlycastEnv } from '@uppercut-labs/uppercut-flycast-driver';
+import { createFlycastRenderer, readFlycastEnv } from '@uppercut-labs/flycast-driver';
 
 const env = readFlycastEnv();
 const renderer = createFlycastRenderer({
