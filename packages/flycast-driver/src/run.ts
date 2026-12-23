@@ -41,10 +41,21 @@ export interface FlycastShot {
   frame: number;
 }
 
+export interface FlycastEvent {
+  name: string;
+  /** The vblank it was marked on, counted from the start of the script. */
+  vblank: number;
+  /** The first movie frame that shows it, in a run with a movie. */
+  movieFrame?: number;
+  payload?: unknown;
+}
+
 export interface FlycastRunResult {
   outDir: string;
   /** The stills `driver:screenshot` took, in order. */
   shots: FlycastShot[];
+  /** What the script marked with `driver:event`, in order. */
+  events: FlycastEvent[];
   vblanks: number;
   movieFrames: number;
   /** The movie's `frame.wav`, when the script recorded one. */
@@ -56,6 +67,7 @@ export interface FlycastRunResult {
 interface DoneFlag {
   vblanks: number;
   shots: number;
+  events: number;
   movieFrames: number;
   movieAudio: boolean;
 }
@@ -111,6 +123,15 @@ async function readShots(outDir: string, expected: number, minHeight: number): P
   return shots;
 }
 
+async function readEvents(outDir: string, expected: number): Promise<FlycastEvent[]> {
+  const text = await readFile(path.join(outDir, 'events.jsonl'), 'utf8').catch(() => '');
+  const events = text.split('\n').filter(Boolean).map((line) => JSON.parse(line) as FlycastEvent);
+  if (events.length !== expected) {
+    throw new CappyAdapterError('FLYCAST_CAPTURE_INCOMPLETE', `the script marked ${expected} events and ${events.length} are listed`);
+  }
+  return events;
+}
+
 /** Waits for the script's flag, then for Flycast to close, and stops it when it does not. */
 async function waitForScript(exit: Promise<ExitInfo>, outDir: string, graceMs: number, stop: AbortController): Promise<{ info: ExitInfo; forced: boolean }> {
   let info: ExitInfo | undefined;
@@ -150,7 +171,7 @@ export async function runFlycastScript(run: FlycastScriptRun, controls: RunContr
   if (!existsSync(script)) throw new CappyAdapterError('FLYCAST_SCRIPT_FAILED', `script not found: ${script}`);
 
   await mkdir(outDir, { recursive: true });
-  for (const name of ['done.flag', 'err.flag', 'frames.jsonl', 'framebuffers.jsonl']) await rm(path.join(outDir, name), { force: true });
+  for (const name of ['done.flag', 'err.flag', 'frames.jsonl', 'events.jsonl', 'framebuffers.jsonl']) await rm(path.join(outDir, name), { force: true });
   if (run.movie !== undefined) await mkdir(run.movie.directory, { recursive: true });
 
   const entry = path.join(runDir, 'flycast_driver_entry.lua');
@@ -198,6 +219,7 @@ export async function runFlycastScript(run: FlycastScriptRun, controls: RunContr
   return {
     outDir,
     shots: await readShots(outDir, done.shots, minHeight),
+    events: await readEvents(outDir, done.events),
     vblanks: done.vblanks,
     movieFrames: done.movieFrames,
     ...(done.movieAudio && run.movie !== undefined ? { audioPath: path.join(run.movie.directory, MOVIE_AUDIO_NAME) } : {}),

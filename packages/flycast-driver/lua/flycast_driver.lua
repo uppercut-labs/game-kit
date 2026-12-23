@@ -42,6 +42,38 @@ local function json_string(value)
   return '"' .. escaped .. '"'
 end
 
+-- JSON for an event's payload: nil, booleans, finite numbers, strings, arrays (1..n) and tables with string keys.
+local function json_value(value, depth)
+  depth = depth or 0
+  assert(depth < 32, "an event payload nests too deeply")
+  local kind = type(value)
+  if value == nil then return "null" end
+  if kind == "boolean" then return tostring(value) end
+  if kind == "number" then
+    assert(value == value and value ~= math.huge and value ~= -math.huge, "an event payload number must be finite")
+    if math.type(value) == "integer" then return string.format("%d", value) end
+    return string.format("%.17g", value)
+  end
+  if kind == "string" then return json_string(value) end
+  assert(kind == "table", "an event payload cannot hold a " .. kind)
+  local count = 0
+  for _ in pairs(value) do count = count + 1 end
+  if count == #value then
+    local parts = {}
+    for i = 1, #value do parts[i] = json_value(value[i], depth + 1) end
+    return "[" .. table.concat(parts, ",") .. "]"
+  end
+  local keys = {}
+  for key in pairs(value) do
+    assert(type(key) == "string", "an event payload table mixes keys that are not strings")
+    keys[#keys + 1] = key
+  end
+  table.sort(keys)
+  local parts = {}
+  for i, key in ipairs(keys) do parts[i] = json_string(key) .. ":" .. json_value(value[key], depth + 1) end
+  return "{" .. table.concat(parts, ",") .. "}"
+end
+
 local function pack_words(words)
   local parts = {}
   for first = 1, #words, 1024 do
@@ -65,7 +97,9 @@ function Driver.new(job)
     out_dir = out_dir,
     frame = 0,
     shots = 0,
+    events = 0,
     movie_frames = 0,
+    movie_written_on = nil,
     movie_calls = 0,
     movie_audio = false,
     failed = false,
@@ -76,6 +110,7 @@ function Driver.new(job)
     release_triggers_at = nil,
     logf = assert(io.open(out_dir .. "/driver.log", "w")),
     manifestf = assert(io.open(out_dir .. "/frames.jsonl", "w")),
+    eventsf = assert(io.open(out_dir .. "/events.jsonl", "w")),
   }
 
   local function out_path(name)
@@ -250,7 +285,26 @@ function Driver.new(job)
     if math.floor(call * job.frame_rate / job.vblank_hz) < self.movie_frames then return nil end
     capture(string.format("%s/frame%08d.png", job.movie_dir, self.movie_frames))
     self.movie_frames = self.movie_frames + 1
+    self.movie_written_on = self.frame
     return self.movie_frames - 1
+  end
+
+  -- Marks something that happened on this vblank, listed in events.jsonl and in the result's events. In a movie it is
+  -- placed on the first movie frame that shows this vblank: the one movieFrame wrote on it, or else the next one. A
+  -- Cappy render fails when that frame is never written, so mark events before the last movieFrame call.
+  -- `payload` is optional and becomes JSON.
+  function self:event(name, payload)
+    assert(type(name) == "string" and name ~= "", "an event needs a name")
+    local movie = ""
+    if job.movie_dir then
+      local frame = self.movie_written_on == self.frame and self.movie_frames - 1 or self.movie_frames
+      movie = string.format(',"movieFrame":%d', frame)
+    end
+    local body = payload == nil and "" or (',"payload":' .. json_value(payload))
+    self.events = self.events + 1
+    self.eventsf:write(string.format('{"name":%s,"vblank":%d%s%s}\n', json_string(name), self.frame, movie, body))
+    self.eventsf:flush()
+    self:log("EVENT " .. name)
   end
 
   -- Records the console's audio as a WAV. With no name it is the movie's frame.wav. Audio runs on in console time, so
@@ -282,6 +336,7 @@ function Driver.new(job)
 
   local function close_files()
     if self.manifestf then self.manifestf:close(); self.manifestf = nil end
+    if self.eventsf then self.eventsf:close(); self.eventsf = nil end
     if self.logf then self.logf:close(); self.logf = nil end
   end
 
@@ -309,8 +364,8 @@ function Driver.new(job)
     self.finished = true
     self:log("DONE " .. tostring(summary or ""))
     close_files()
-    write_flag("done.flag", string.format('{"vblanks":%d,"shots":%d,"movieFrames":%d,"movieAudio":%s}',
-      self.frame, self.shots, self.movie_frames, tostring(self.movie_audio)))
+    write_flag("done.flag", string.format('{"vblanks":%d,"shots":%d,"events":%d,"movieFrames":%d,"movieAudio":%s}',
+      self.frame, self.shots, self.events, self.movie_frames, tostring(self.movie_audio)))
     flycast.emulator.exit()
   end
 

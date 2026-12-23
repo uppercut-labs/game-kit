@@ -49,7 +49,7 @@ end)
 
 `flycast` takes every option of `flycastOptions` from [`@uppercut-labs/emulator-session`](../emulator-session): renderer, upscaling, cable, BIOS folder, savestate slots, a wrapper command and raw settings. The defaults are Vulkan at 1920 lines, no framebuffer emulation, 16x anisotropic filtering and no sound.
 
-`runDir/profile/` is Flycast's folder for the run and `runDir/out/` holds the script's output: `done.flag` or `err.flag`, `driver.log`, `frames.jsonl` and whatever the script wrote. `done.flag` means the script called `finish`. A script error, a failed or short screenshot, or passing `maxVblanks` (36000) writes `err.flag`, and the run throws. Every screenshot is checked again after Flycast closes. Flycast gets `exitGraceMs` (15 seconds) to close by itself after the script ends, then it is stopped and `exitForced` is true.
+`runDir/profile/` is Flycast's folder for the run and `runDir/out/` holds the script's output: `done.flag` or `err.flag`, `driver.log`, `frames.jsonl`, `events.jsonl` and whatever the script wrote. `done.flag` means the script called `finish`. A script error, a failed or short screenshot, or passing `maxVblanks` (36000) writes `err.flag`, and the run throws. Every screenshot is checked again after Flycast closes. Flycast gets `exitGraceMs` (15 seconds) to close by itself after the script ends, then it is stopped and `exitForced` is true.
 
 ## The driver in Lua
 
@@ -62,6 +62,7 @@ end)
 | `dumpMemory(name, address, length)` | Writes a memory range, a multiple of 4 bytes, to a file |
 | `dumpFramebuffer(name)` | Writes the displayed framebuffer from video RAM, raw, with its registers in `framebuffers.jsonl`. Needs `emulateFramebuffer` |
 | `screenshot(name, tag)` | A still in the output folder, listed in the result's `shots` |
+| `event(name, payload)` | Marks something that happened on this vblank. It is listed in `events.jsonl` and the result's `events`, and in a movie it becomes a Cappy event. `payload` is optional and must fit in JSON |
 | `movieFrame()`, `startAudio(name)`, `stopAudio()` | See below |
 | `finish(summary)`, `fail(reason)`, `log(message)` | End the run, or write to `driver.log` |
 
@@ -92,6 +93,8 @@ process.exit(await runAdapter({ adapter: { name: 'my-game', version: '1.0.0' }, 
 ```
 
 In the script, call `movieFrame()` on every vblank of the section to record. It writes `frame00000000.png` onward into Cappy's movie folder at Cappy's frame rate, taking one vblank in two at 30 fps and alternating two and three at 24 fps. Frame rates above the vblank rate are refused. `startAudio()` with no name writes the movie's `frame.wav`; audio runs on in console time, so keep calling `movieFrame` until `stopAudio`. Set `vblankHz: 50` in the job for a PAL game.
+
+`driver:event(name, payload)` during a movie is sent to Cappy as an adapter event, timed by the first movie frame that shows its vblank: the frame `movieFrame()` wrote on that vblank, or else the next one. Cappy fails a render with an event on a frame that was never written, so mark events before the last `movieFrame()` call.
 
 ## Working on it
 

@@ -47,7 +47,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@uppercut-labs/cappy-adapter": "^1.1.2",
+    "@uppercut-labs/cappy-adapter": "^2.0.1",
     "@uppercut-labs/emulator-session": "^1.2.0"
   },
   "publishConfig": {

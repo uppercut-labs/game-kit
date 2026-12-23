@@ -139,6 +139,31 @@ describe.skipIf(lua === undefined)('the driver under Lua with a stubbed flycast 
     expect(written.at(-1)).toBe(`frame${String(frames - 1).padStart(8, '0')}.png`);
   });
 
+  it('marks events on the movie frames that show them', async () => {
+    const { folder, run } = await rig(`
+      driver:attach(function(d)
+        if d.frame == 3 then d:event("before") end
+        d:movieFrame()
+        if d.frame == 3 then d:event("after", { who = "beat", hits = 2, list = { 1, 2.5 } }) end
+        if d.frame == 4 then d:event("between") end
+        if d.frame == 8 then d:finish() end
+      end)`);
+    const result = await runFlycastScript({ ...run, movie: { directory: path.join(folder, 'movie'), frameRate: 30 } });
+
+    expect(result.events).toEqual([
+      { name: 'before', vblank: 3, movieFrame: 1 },
+      { name: 'after', vblank: 3, movieFrame: 1, payload: { hits: 2, list: [1, 2.5], who: 'beat' } },
+      { name: 'between', vblank: 4, movieFrame: 2 },
+    ]);
+  });
+
+  it('lists events without a movie frame in a run with no movie, and refuses a payload JSON cannot hold', async () => {
+    const plain = await rig(`driver:attach(function(d) d:event("start", "text"); d:finish() end)`);
+    expect((await runFlycastScript(plain.run)).events).toEqual([{ name: 'start', vblank: 1, payload: 'text' }]);
+    const bad = await rig(`driver:attach(function(d) d:event("odd", { [1] = 1, x = 2 }) end)`);
+    await expect(runFlycastScript(bad.run)).rejects.toMatchObject({ code: 'FLYCAST_SCRIPT_FAILED', message: expect.stringMatching(/not strings/) });
+  });
+
   it('stops a Flycast that hangs after the script ended and still returns the capture', async () => {
     const { run } = await rig(`driver:attach(function(d) d:screenshot("a.png"); d:finish() end)`, { FAKE_HANG: '1' });
     const result = await runFlycastScript({ ...run, exitGraceMs: 300 });
@@ -173,7 +198,9 @@ describe.skipIf(lua === undefined)('the driver under Lua with a stubbed flycast 
   it('renders a Cappy frame-exact scenario into the movie folder', async () => {
     const { folder, run } = await rig(`
       driver:attach(function(d)
-        if d:movieFrame() == params.frames - 1 then d:finish() end
+        local frame = d:movieFrame()
+        if frame == 2 then d:event("GOAL", { player = 1 }) end
+        if frame == params.frames - 1 then d:finish() end
       end)`);
     const directory = await scratch();
     const renderer = createFlycastRenderer({
@@ -184,10 +211,17 @@ describe.skipIf(lua === undefined)('the driver under Lua with a stubbed flycast 
       job: (request) => ({ flycast: run.flycast, script: run.script, params: { frames: request.scenario.parameters.frames as number } }),
     });
     const operation = await renderer.handler.prepareScenario!({ op: 'op-1', scenario: 'clip', parameters: { frames: 6 }, presentation: undefined } as never);
-    const context = { op: 'op-1', signal: new AbortController().signal, started: () => true } as unknown as OperationContext;
+    const events: unknown[][] = [];
+    const context = {
+      op: 'op-1',
+      signal: new AbortController().signal,
+      started: () => true,
+      event: (...args: unknown[]) => events.push(args),
+    } as unknown as OperationContext;
     const outcome = (await operation.start!(context)) as OperationResult;
 
     expect(outcome.result).toMatchObject({ frames: 6, vblanks: 6, exitForced: false });
+    expect(events).toEqual([['GOAL', (2 * 1000) / 60, { player: 1 }, { fields: { frame: 2 } }]]);
     expect((await readdir(directory)).sort()).toEqual([0, 1, 2, 3, 4, 5].map((n) => `frame0000000${n}.png`));
     expect(renderer.capabilities).toContain('frame_exact');
   });

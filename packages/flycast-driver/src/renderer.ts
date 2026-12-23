@@ -24,7 +24,8 @@ export interface FlycastRendererOptions extends Omit<OfflineRendererOptions, 're
 
 /**
  * A Cappy frame-exact renderer backed by Flycast: the scenario's Lua script writes the movie's frames with
- * `driver:movieFrame()` and, with `driver:startAudio()`, its `frame.wav`. Spread the result into `runAdapter`.
+ * `driver:movieFrame()` and, with `driver:startAudio()`, its `frame.wav`. What it marks with `driver:event` is sent to
+ * Cappy as adapter events on their movie frames. Spread the result into `runAdapter`.
  */
 export function createFlycastRenderer(options: FlycastRendererOptions): OfflineRenderer {
   const { workDir, job, exitGraceMs, ...renderer } = options;
@@ -46,6 +47,7 @@ export function createFlycastRenderer(options: FlycastRendererOptions): OfflineR
       );
       return {
         ...(result.audioPath === undefined ? {} : { audioPath: result.audioPath }),
+        events: result.events.map(({ name, movieFrame, payload }) => ({ name, frame: movieFrame ?? 0, ...(payload === undefined ? {} : { payload }) })),
         result: { outDir: result.outDir, shots: result.shots, vblanks: result.vblanks, exitForced: result.exitForced },
       };
     },
