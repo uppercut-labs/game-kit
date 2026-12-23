@@ -59,6 +59,7 @@ end)
 | `press(mask, hold, triggers)` | Holds pad buttons for `hold` vblanks; `triggers` is `{ lt = 255, rt = 255 }` |
 | `setButtons(mask)`, `setStick(x, y)`, `setTrigger(axis, pressure)`, `setAxis(axis, value)`, `clearInput()` | Direct pad control. Button bits are in `driver.BTN`, axes in `driver.AXIS` |
 | `read32(address)`, `readFloat(address)`, `readWords(address, count)` | Guest memory. Large reads go through `readTable32` in 16K-word chunks |
+| `symbols(mapPath, names)` | The addresses of a list of names in a GNU ld map file, as a table from name to address, for a decomp or homebrew build whose symbols move on every rebuild. Fails on a name the map lacks or lists at two different addresses. Use the linker's spelling, usually with a leading `_` for C |
 | `dumpMemory(name, address, length)` | Writes a memory range, a multiple of 4 bytes, to a file |
 | `dumpFramebuffer(name)` | Writes the displayed framebuffer from video RAM, raw, with its registers in `framebuffers.jsonl`. Needs `emulateFramebuffer` |
 | `screenshot(name, tag)` | A still in the output folder, listed in the result's `shots` |

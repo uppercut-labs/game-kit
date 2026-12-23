@@ -164,6 +164,46 @@ describe.skipIf(lua === undefined)('the driver under Lua with a stubbed flycast 
     await expect(runFlycastScript(bad.run)).rejects.toMatchObject({ code: 'FLYCAST_SCRIPT_FAILED', message: expect.stringMatching(/not strings/) });
   });
 
+  it('reads symbol addresses from a GNU ld map file and refuses a missing or duplicated name', async () => {
+    const map = [
+      'Memory Configuration',
+      '',
+      ' .text          0x8c010000     0x2000 build/main.o',
+      '                0x8c010000                _main',
+      '                0x8c012340                _studio',
+      '                0x8c012340                _studio',
+      ' .bss           0x8c400000      0x100 build/state.o',
+      '                0x8c400010                _tasks',
+      '                0x8c400020                _twice',
+      '                0x8c400024                _twice',
+      '                0x00000000                _ignored = 0x10',
+      '',
+    ].join('\n');
+    const script = (names: string) => `
+      driver:attach(function(d)
+        local found = d:symbols(params.map, { ${names} })
+        d:event("symbols", found)
+        d:finish()
+      end)`;
+    const good = await rig(script(`"_studio", "_tasks"`));
+    await writeFile(path.join(good.folder, 'game.map'), map);
+    const result = await runFlycastScript({ ...good.run, params: { map: path.join(good.folder, 'game.map') } });
+    expect(result.events[0]?.payload).toEqual({ _studio: 0x8c012340, _tasks: 0x8c400010 });
+
+    for (const [names, message] of [
+      [`"_missing"`, /has no symbol _missing/],
+      [`"_twice"`, /lists _twice at 0x8c400020 and 0x8c400024/],
+      [`"_ignored"`, /has no symbol _ignored/],
+    ] as const) {
+      const bad = await rig(script(names));
+      await writeFile(path.join(bad.folder, 'game.map'), map);
+      await expect(runFlycastScript({ ...bad.run, params: { map: path.join(bad.folder, 'game.map') } })).rejects.toMatchObject({
+        code: 'FLYCAST_SCRIPT_FAILED',
+        message: expect.stringMatching(message),
+      });
+    }
+  });
+
   it('stops a Flycast that hangs after the script ended and still returns the capture', async () => {
     const { run } = await rig(`driver:attach(function(d) d:screenshot("a.png"); d:finish() end)`, { FAKE_HANG: '1' });
     const result = await runFlycastScript({ ...run, exitGraceMs: 300 });

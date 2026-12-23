@@ -244,6 +244,39 @@ function Driver.new(job)
     return out_path(name)
   end
 
+  -- The addresses of `names` (an array) in a GNU ld map file, as a table from name to address. A decomp or homebrew
+  -- build moves its symbols on every rebuild, so read them from the build's own map. Fails on a name the map lacks or
+  -- lists at two different addresses. Names are as the linker writes them, so a C symbol usually starts with "_".
+  function self:symbols(map_path, names)
+    assert(type(names) == "table" and #names > 0, "symbols takes a list of names")
+    local wanted = {}
+    for _, name in ipairs(names) do
+      assert(type(name) == "string" and name ~= "", "a symbol name is a string")
+      wanted[name] = true
+    end
+    local file, open_err = io.open(map_path, "r")
+    if not file then error("cannot open the map file: " .. tostring(open_err), 2) end
+    local found = {}
+    for line in file:lines() do
+      -- A symbol line is an address and a name, with nothing after it: "                0x8c010000                _main".
+      local hex, name = line:match("^%s+0x(%x+)%s+([%w_%.%$]+)%s*$")
+      if name and wanted[name] then
+        local address = tonumber(hex, 16)
+        if found[name] and found[name] ~= address then
+          file:close()
+          error(string.format("%s lists %s at 0x%08x and 0x%08x", map_path, name, found[name], address), 2)
+        end
+        found[name] = address
+      end
+    end
+    file:close()
+    for _, name in ipairs(names) do
+      if not found[name] then error(string.format("%s has no symbol %s", map_path, name), 2) end
+    end
+    for _, name in ipairs(names) do self:log(string.format("SYMBOL %s=0x%08x", name, found[name])) end
+    return found
+  end
+
   -- Captures.
 
   local function capture(path)
