@@ -6,6 +6,7 @@ import {
   ERROR_CODES,
   EVENT_NAME_PATTERN,
   MAX_FAILURE_CODE_LENGTH,
+  MAX_FAILURE_MESSAGE_LENGTH,
   OPERATION_ID_PATTERN,
   PROTOCOL_VERSION,
   assertValidRegistry,
@@ -25,6 +26,8 @@ import type {
   ScenarioDefinition,
   Welcome,
 } from './protocol.js';
+import type { ProcessSupervisor } from './process.js';
+import type { ProcessTreeError } from './process-tree.js';
 import { readReplayHandoff } from './replay.js';
 
 /** The part of the WebSocket API this client uses. The `WebSocket` global of Node 22 and the `ws` package both fit. */
@@ -133,6 +136,11 @@ export type CappyAdapterOptions = {
   /** The scenario registry, sent after the welcome and again on `list_scenarios`. */
   readonly scenarios?: readonly ScenarioDefinition[];
   readonly handler: AdapterHandler;
+  /**
+   * Runs the handler's processes. Cappy closes an adapter soon after it hears of a failure, so a failure is sent once
+   * what an ended launcher left running is stopped. `runAdapter` also stops the processes when the connection ends.
+   */
+  readonly supervisor?: ProcessSupervisor;
   /** Defaults to `globalThis.WebSocket`. Pass the `ws` package's class on a Node without the global. */
   readonly WebSocket?: WebSocketConstructor;
   /** How long to wait for the welcome. Defaults to 10 000 ms. */
@@ -141,7 +149,7 @@ export type CappyAdapterOptions = {
   readonly onControllerError?: (error: { readonly code: string; readonly message: string; readonly op?: string }) => void;
 };
 
-type Phase = 'preparing' | 'ready' | 'running';
+type Phase = 'preparing' | 'ready' | 'running' | 'failing';
 /** What `startRecording` returns. */
 type HandlerStart = Promise<Operation | void> | Operation | void;
 /** What `start` and `stop` return. */
@@ -463,10 +471,7 @@ export class CappyAdapter {
       active.phase = 'ready';
       this.send({ type: 'ready', op: active.op });
     } catch (error: unknown) {
-      if (this.active === active) {
-        this.fail(active.op, failureCode(error, fallbackCode), failureMessage(error));
-        await this.finish(active, 'failed');
-      }
+      await this.failActive(active, failureCode(error, fallbackCode), failureMessage(error));
     }
   }
 
@@ -525,15 +530,33 @@ export class CappyAdapter {
   }
 
   private async failActive(active: Active, code: string, message: string): Promise<void> {
-    if (this.active !== active) return;
-    this.fail(active.op, code.length > MAX_FAILURE_CODE_LENGTH ? 'OPERATION_FAILED' : code, message);
+    if (!this.isLive(active)) return;
+    let text: string = message;
+    const cleanup: Promise<ProcessTreeError | undefined> | undefined = this.options.supervisor?.pendingCleanup;
+    if (cleanup !== undefined) {
+      active.phase = 'failing';
+      const failed: ProcessTreeError | undefined = await cleanup;
+      // Cancelled, or the connection dropped, in the meantime.
+      if (this.active !== active) return;
+      if (failed !== undefined) text = `${message} (${failed.message})`;
+    }
+    this.fail(
+      active.op,
+      code.length === 0 || code.length > MAX_FAILURE_CODE_LENGTH ? 'OPERATION_FAILED' : code,
+      text.slice(0, MAX_FAILURE_MESSAGE_LENGTH),
+    );
     await this.finish(active, 'failed');
+  }
+
+  /** Whether the operation can still send something. */
+  private isLive(active: Active): boolean {
+    return this.active === active && active.phase !== 'failing';
   }
 
   // Operation state
 
   private contextFor(active: Active): OperationContext {
-    const live: () => boolean = (): boolean => this.active === active;
+    const live: () => boolean = (): boolean => this.isLive(active);
     return {
       op: active.op,
       signal: active.abort.signal,
@@ -581,12 +604,7 @@ export class CappyAdapter {
       },
       failed: (code: string, message: string): boolean => {
         if (!live()) return false;
-        this.fail(
-          active.op,
-          code.length === 0 || code.length > MAX_FAILURE_CODE_LENGTH ? 'OPERATION_FAILED' : code,
-          message.slice(0, 2000),
-        );
-        detach(this.finish(active, 'failed'));
+        detach(this.failActive(active, code, message));
         return true;
       },
     };

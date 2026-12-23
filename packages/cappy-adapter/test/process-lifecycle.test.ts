@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { setTimeout as pause } from 'node:timers/promises';
 import { afterEach, describe, expect, it, onTestFailed, vi } from 'vitest';
-import { ENDPOINT_ENV, ProcessSupervisor, TOKEN_ENV, runAdapter, type ManagedProcess, type Operation, type OperationContext } from '../src/index.js';
+import { ENDPOINT_ENV, ProcessExitError, ProcessSupervisor, TOKEN_ENV, runAdapter, type DisposeReason, type ManagedProcess, type Operation, type OperationContext } from '../src/index.js';
 import * as processTree from '../src/process-tree.js';
 import { FakeController } from './fake-controller.js';
 
@@ -191,7 +191,94 @@ describe.runIf(onWindows)('a Windows launcher that ended before its children', {
     return supervisor.start('powershell.exe', ['-NoProfile', '-Command', `$c = ${child}; "TREE $PID $($c.Id)"; ${afterwards}`], { ringChars: 200 });
   }
 
-  it('is reported once its children are stopped, when something else ended it', async (): Promise<void> => {
+  /** Holds the next cleanup until `finish` is called. */
+  function holdCleanup(): { readonly finish: (failure?: Error) => void } {
+    let finish: (failure?: Error) => void = (): void => undefined;
+    const held: Promise<void> = new Promise<void>((resolve: () => void, reject: (error: Error) => void): void => {
+      finish = (failure?: Error): void => { if (failure === undefined) resolve(); else reject(failure); };
+    });
+    vi.spyOn(processTree, 'stopOwnedTree').mockImplementationOnce((): Promise<void> => held);
+    return { finish };
+  }
+
+  it.each([0, 3])('is reported with exit code %i while stopAll waits for its cleanup', async (code: number): Promise<void> => {
+    const { finish } = holdCleanup();
+    let supervisor: ProcessSupervisor = supervise();
+    expect(await supervisor.start(process.execPath, ['-e', `process.exit(${code})`]).exit).toEqual({ code, signal: null });
+    let hasStopped: boolean = false;
+    const stopped: Promise<void> = supervisor.stopAll().then((): void => { hasStopped = true; });
+    await pause(50);
+    expect(hasStopped).toBe(false);
+    finish();
+    await stopped;
+  });
+
+  type Rig = { readonly controller: FakeController; readonly session: Promise<number>; readonly op: string; readonly reasons: readonly DisposeReason[] };
+
+  /** Starts an operation whose command fails while its cleanup is held. */
+  async function failUnderCappy(fail: (context: OperationContext, error: unknown) => void): Promise<Rig> {
+    let supervisor: ProcessSupervisor = supervise();
+    let controller: FakeController = await connectController();
+    let reasons: DisposeReason[] = [];
+    let reported: () => void = (): void => undefined;
+    const commandFailed: Promise<void> = new Promise<void>((resolve: () => void): void => { reported = resolve; });
+    const session: Promise<number> = runAdapter({
+      env: { [ENDPOINT_ENV]: controller.endpoint, [TOKEN_ENV]: controller.token },
+      adapter: { name: 'test-adapter', version: '1' }, game: { id: 'test-game' }, supervisor, shouldHandleSignals: false,
+      scenarios: [{ id: 'demo', name: 'Demo' }],
+      handler: {
+        prepareScenario: (): Operation => ({
+          async start(context: OperationContext): Promise<void> {
+            context.started();
+            const error: unknown = await supervisor.run(process.execPath, ['-e', 'process.exit(3)']).catch((caught: unknown): unknown => caught);
+            reported();
+            fail(context, error);
+          },
+          dispose: (reason: DisposeReason): void => void reasons.push(reason),
+        }),
+      },
+    });
+    await controller.waitFor((message): boolean => message.type === 'scenarios');
+    const op: string = controller.prepareScenario('demo');
+    await controller.waitFor((message): boolean => message.type === 'ready');
+    controller.start(op);
+    await commandFailed;
+    await pause(50);
+    return { controller, session, op, reasons };
+  }
+
+  it.each([
+    ['throws', (_context: OperationContext, error: unknown): never => { throw error; }],
+    ['calls failed', (context: OperationContext): void => {
+      expect(context.failed('GAME_ENDED', 'the game exited 3')).toBe(true);
+      expect(context.event('LATE', 0)).toBe(false);
+      expect(context.completed()).toBe(false);
+    }],
+  ])('has its failure sent to Cappy after its cleanup, with what went wrong there, when the handler %s', async (_how: string, fail: (context: OperationContext, error: unknown) => void): Promise<void> => {
+    const { finish } = holdCleanup();
+    const { controller, session, op }: Rig = await failUnderCappy(fail);
+    expect(controller.of('failed', op)).toEqual([]);
+    finish(new processTree.ProcessTreeError('refused'));
+    const failed = await controller.waitFor((message): boolean => message.type === 'failed');
+    expect(failed).toMatchObject({ op, message: expect.stringMatching(/exited 3.* \(could not stop the supervised process tree\)$/) });
+    expect(controller.violations).toEqual([]);
+    controller.hangUp();
+    expect(await session).toBe(1);
+  });
+
+  it('has nothing sent about it when Cappy cancels during its cleanup', async (): Promise<void> => {
+    const { finish } = holdCleanup();
+    const { controller, session, op, reasons }: Rig = await failUnderCappy((_context: OperationContext, error: unknown): never => { throw error; });
+    controller.cancel(op);
+    await vi.waitFor((): void => expect(reasons).toEqual(['cancelled']), 10_000);
+    finish();
+    await pause(50);
+    expect(controller.of('failed', op)).toEqual([]);
+    controller.hangUp();
+    expect(await session).toBe(0);
+  });
+
+  it('has its children stopped by stopAll, when something else ended it', async (): Promise<void> => {
     let supervisor: ProcessSupervisor = supervise();
     let running: ManagedProcess = launch(supervisor, 'Start-Sleep 600');
     const pids: TreePids = await observeTree(running);
@@ -199,6 +286,7 @@ describe.runIf(onWindows)('a Windows launcher that ended before its children', {
     expect(await stillRunning(pids.descendant)).toBe(true);
     process.kill(pids.parent, 'SIGKILL');
     expect(await running.exit).toEqual({ code: 1, signal: null });
+    await supervisor.stopAll();
     await expectTreeStopped(pids);
   });
 
@@ -218,7 +306,7 @@ describe.runIf(onWindows)('a Windows launcher that ended before its children', {
       throw new processTree.ProcessTreeError('refused');
     });
     let supervisor: ProcessSupervisor = supervise();
-    await supervisor.run(process.execPath, ['-e', '0']);
+    await expect(supervisor.run(process.execPath, ['-e', 'process.exit(3)'])).rejects.toThrow(ProcessExitError);
     await supervisor.run(process.execPath, ['-e', '0']);
     await expect(supervisor.stopAll()).rejects.toThrow(processTree.ProcessTreeError);
     await expect(supervisor.stopAll()).resolves.toBeUndefined();
