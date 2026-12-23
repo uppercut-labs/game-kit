@@ -2,7 +2,7 @@
 
 Runs an emulator for a headless capture, the way a build-run-capture script does, without the machine details baked in. You give it the emulator program, a profile folder and the game files. It starts the emulator with its own settings, muted and allowed to run in the background, reads its output line by line with the noise taken out, takes window pictures at the seconds you name (never sooner than the emulator needs to boot), and at the end stops the process it started and no other.
 
-How to launch each emulator is data, not code: a profile lists the arguments, how settings reach the emulator, and what mutes it. Profiles for ares, Ymir, Flycast, redream, PPSSPP, PCSX2, Dolphin, xemu and the DuckStation regression runner come with the package, and a profile is a plain object, so adding another emulator is a data change. Dolphin and xemu also have option builders for what plain data cannot say: Dolphin's graphics and log files, its dumps and DTM movie playback, and xemu's flash, hard disk and EEPROM images.
+How to launch each emulator is data, not code: a profile lists the arguments, how settings reach the emulator, and what mutes it. Profiles for ares, Ymir, Flycast, redream, PPSSPP, PCSX2, Dolphin, xemu and the DuckStation regression runner come with the package, and a profile is a plain object, so adding another emulator is a data change. Dolphin, xemu and Flycast also have option builders for what plain data cannot say: Dolphin's graphics and log files, its dumps and DTM movie playback, xemu's flash, hard disk and EEPROM images, and Flycast's renderer, upscaling, BIOS and Lua script.
 
 ```sh
 npm install @uppercut-labs/emulator-session
@@ -79,6 +79,8 @@ const exit = await session.stop();
 | `capture`, `bootLatencySec` | How to take pictures, and the seconds before the first window can be captured (the profile's own when not given) |
 | `graceMs`, `quit`, `onStop` | Stop behaviour: wait this long (500 ms) after SIGTERM before SIGKILL; a command that asks the emulator to quit first; a hook that cleans up what the process id cannot |
 
+`prepareLaunch(options)` does everything `launchEmulator` does short of starting the process and returns the program, arguments and environment, for a caller whose own supervisor starts it.
+
 A session has `pid`, `argv`, `muted`, `background`, `warnings`, `lines()`, `tail(n)`, `stats`, `onLine(fn)`, `waitForLine(pattern, { timeoutMs })`, `waitUntil(sec)`, `captureAt(captures)`, `stop()` and `exited`.
 
 ## What the guarantees mean
@@ -111,7 +113,7 @@ await stopOwned(query); // SIGTERM, then SIGKILL after 2.5 s; only processes who
 | --- | --- | --- | --- | --- |
 | `ares` | `--setting Key=Value` flags | `Audio/Mute` | `Input/Defocus=Allow` | `system` picks the console name and, for Nintendo 64 homebrew, `General/HomebrewMode`. Drops the "Stalled compile" and "Resizing output" lines. A Mega 32X run flushes its save RAM only on a clean quit: pass `quit` |
 | `ymir` | none (its profile folder holds its state) | none known | none known | `-p <profileDir> -d <disc>`. Seed its state files with `seedFiles` |
-| `flycast` | `-config section:key=value` flags | `audio:backend=null` | none known | Starts windowed. Set `HOME` in `env` to keep its data out of the real home folder |
+| `flycast` | `-config section:key=value` flags | `audio:backend=null` | none known | Starts windowed. Set `HOME` in `env` to keep its data out of the real home folder. See `flycastOptions` |
 | `redream` | edits `redream.cfg` (`key=value`) in the profile folder | none known | none known | Runs from its own copy of the program and flash file, taken from `installDir`. Windows only |
 | `ppsspp` | an overlay file passed as `--appendconfig=` | `Sound/Enable=False` and `SDL_AUDIODRIVER=dummy` | `General/PauseOnLostFocus=False` | `HOME` points at the profile folder. Its remote debugger is a separate WebSocket client and is not part of this package |
 | `pcsx2` | edits `PCSX2/inis/PCSX2.ini` under the profile folder (its data path) | none known | none known | `-datapath <profileDir> -batch -nogui`, then `extraArgs` (`-elf <file>`, `-gameargs ...`, `--`), then `content`. The profile folder needs a BIOS and a seed settings file |
@@ -193,6 +195,46 @@ const result = await runAndCapture(
 );
 ```
 
+## Flycast
+
+`flycastOptions` builds the launch options for a Dreamcast or NAOMI run in Flycast, in a folder of its own. It takes every launch option, plus:
+
+| Option | What it does |
+| --- | --- |
+| `executable`, `profileDir` | Required. On Windows Flycast reads its config from the program's folder, so the program is copied into `profileDir` unless it is already there, with every `.dll` in its folder (a MinGW or MSYS2 build needs them; `shouldCopyDlls: false` turns that off) and any `runtimeFiles`. On macOS `HOME`, and on Linux `HOME` and the XDG folders, point into `profileDir` |
+| `platform` | `dreamcast` (default) or `naomi`. Picks the BIOS files taken from `biosDir` |
+| `renderer` | `vulkan` (default), `opengl` or `dx11`, as `pvr.rend` 4, 0 and 2 |
+| `internalHeight` | `rend.Resolution`: 480, 960, 1440, 1920 (default) or 2160 |
+| `emulateFramebuffer` | Default false. True renders at 480 lines into video RAM, for runs that read it, and is refused with a larger `internalHeight` |
+| `fixUpscaleBleedingEdge`, `anisotropicFiltering`, `linearInterpolation`, `wideScreen`, `threadedRendering` | The `rend.*` settings of the same names. Defaults: true, 16, true, false, true |
+| `cable` | `Dreamcast.Cable`: 0 VGA (default), 2 RGB, 3 composite. Refused for `naomi` |
+| `videoRouting`, `videoRoutingScale`, `videoRoutingVRes` | Spout or Syphon output, for a Flycast build with video routing |
+| `luaFile` | A script to run, copied into the config folder |
+| `biosDir` | Holds `dc_boot.bin`, `dc_flash.bin`, `dc_nvmem.bin` or `naomi.zip`. Copied, never written to; a file the run folder already has is kept |
+| `loadStateSlot`, `saveStateSlot` | Load a slot when the game starts, save one when it closes. Flycast has one slot setting, so they must match. `flycastStateFile(content, slot)` is the file name, in the data folder |
+| `wrapper` | A command that starts Flycast, such as a launcher that opens it on another desktop. The program path and arguments are appended |
+| `mute` | As for any launch: true (default) sets `audio:backend=null` and `config:aica.Volume=0`. Flycast reads the volume only from `[config]`, so nothing is written to `audio:aica.Volume` |
+
+The settings go in as `-config` arguments, which override whatever the config file holds, and as an `emu.cfg` in the config folder (not written when the program already sits in `profileDir` on Windows). The environment keeps SDL from activating the window and from reading a pad while the window has no focus. `buildFlycastConfig(options)` returns the same settings as `settings`, `ini` and `args` for other launchers, and `flycastDirs(profileDir)` says where the config and data folders are.
+
+```ts
+import { flycastOptions, launchEmulator } from '@uppercut-labs/emulator-session';
+
+const session = await launchEmulator(
+  flycastOptions({
+    executable: process.env.FLYCAST_BIN!,
+    profileDir: 'out/flycast-profile',
+    biosDir: process.env.FLYCAST_BIOS_DIR,
+    content: [process.env.FLYCAST_CONTENT!],
+    internalHeight: 1920,
+    luaFile: 'scripts/capture.lua',
+  }),
+);
+await session.exited;
+```
+
+The sibling package `flycast-driver` runs a Lua script this way and records frames for Cappy.
+
 ## The line reader
 
 `LineReader` is also exported for use without a session. It splits stdout and stderr into lines, keeping a partial line per stream so their chunks never splice. A line longer than `maxLineChars` is cut and flagged, and the rest of that line is dropped, so a stream with no newline cannot grow memory. Only the latest `keepLines` lines are remembered. Noise rules are substrings, regular expressions, or `{ regex, flags }` objects that survive JSON. Blank lines are skipped.
@@ -216,7 +258,7 @@ npm install
 npm run check
 ```
 
-The tests run without an emulator, a display or a game. A small Node script stands in for the emulator: it records its arguments and environment, prints the lines a test asks for, ignores SIGTERM on request, quits cleanly when its quit file names it, and stands in for a window finder and a capture tool. They check the exact arguments built for each profile, settings files (INI, TOML and key-value), seeding and written files, the Dolphin and xemu option builders and DTM header reading, the line reader's bounds, capture timing and failure reporting, and that stopping signals only the launched process while a second process of the same kind survives.
+The tests run without an emulator, a display or a game. A small Node script stands in for the emulator: it records its arguments and environment, prints the lines a test asks for, ignores SIGTERM on request, quits cleanly when its quit file names it, and stands in for a window finder and a capture tool. They check the exact arguments built for each profile, settings files (INI, TOML and key-value), seeding and written files, the Dolphin, xemu and Flycast option builders and DTM header reading, the line reader's bounds, capture timing and failure reporting, and that stopping signals only the launched process while a second process of the same kind survives.
 
 ## License
 

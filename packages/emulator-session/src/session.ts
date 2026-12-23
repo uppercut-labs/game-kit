@@ -411,8 +411,25 @@ function pickProfile(profile: string | EmulatorProfile): EmulatorProfile {
   return typeof profile === 'string' ? getProfile(profile) : profile;
 }
 
-/** Starts an emulator and returns once the process exists. Throws `LaunchError` for anything wrong with the request. */
-export async function launchEmulator(options: LaunchOptions): Promise<EmulatorSession> {
+/** A launch worked out and ready to spawn: the profile folder is filled in and nothing has been started. */
+export interface PreparedLaunch {
+  profile: EmulatorProfile;
+  executable: string;
+  argv: string[];
+  env: Record<string, string | undefined>;
+  cwd: string | undefined;
+  profileDir: string | undefined;
+  muted: boolean;
+  background: boolean;
+  warnings: string[];
+}
+
+/**
+ * Does everything a launch does short of starting the process: checks the request, fills the profile folder with seed
+ * files, written files and settings, and returns the program, arguments and environment. Use it when something else
+ * has to own the process. Throws `LaunchError` for anything wrong with the request.
+ */
+export async function prepareLaunch(options: LaunchOptions): Promise<PreparedLaunch> {
   const profile = pickProfile(options.profile);
   const warnings: string[] = [];
   const content = [...(options.content ?? [])];
@@ -539,6 +556,13 @@ export async function launchEmulator(options: LaunchOptions): Promise<EmulatorSe
     else env[name] = value;
   }
 
+  return { profile, executable, argv, env, cwd: options.cwd, profileDir, muted, background, warnings };
+}
+
+/** Starts an emulator and returns once the process exists. Throws `LaunchError` for anything wrong with the request. */
+export async function launchEmulator(options: LaunchOptions): Promise<EmulatorSession> {
+  const { profile, executable, argv, env, cwd, profileDir, muted, background, warnings } = await prepareLaunch(options);
+
   // Output.
   const maxLogBytes = options.maxLogBytes ?? 16 * 1024 * 1024;
   const sinks: LogSink[] = [];
@@ -561,7 +585,7 @@ export async function launchEmulator(options: LaunchOptions): Promise<EmulatorSe
 
   const child = await new Promise<ChildProcess>((resolve, reject) => {
     const started = spawn(executable, argv, {
-      ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+      ...(cwd === undefined ? {} : { cwd }),
       env: env as NodeJS.ProcessEnv,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,

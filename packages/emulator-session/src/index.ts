@@ -15,6 +15,23 @@ export {
   siDeviceSettings,
 } from './dolphin.js';
 export {
+  FLYCAST_CABLES,
+  FLYCAST_HEIGHTS,
+  FLYCAST_RENDERERS,
+  type FlycastCable,
+  type FlycastConfig,
+  type FlycastConfigOptions,
+  type FlycastDirs,
+  type FlycastHeight,
+  type FlycastOptions,
+  type FlycastPlatform,
+  type FlycastRenderer,
+  buildFlycastConfig,
+  flycastDirs,
+  flycastOptions,
+  flycastStateFile,
+} from './flycast.js';
+export {
   type EmulatorProfile,
   LaunchError,
   type SettingValue,
@@ -37,11 +54,13 @@ export {
   EmulatorSession,
   type ExitInfo,
   type LaunchOptions,
+  type PreparedLaunch,
   type ProfileFile,
   type QuitCommand,
   type RunPlan,
   type RunResult,
   type SeedFile,
   launchEmulator,
+  prepareLaunch,
   runAndCapture,
 } from './session.js';
