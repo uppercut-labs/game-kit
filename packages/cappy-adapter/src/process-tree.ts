@@ -5,9 +5,18 @@ import { setTimeout as sleep } from 'node:timers/promises';
 export type TreeTarget = {
   readonly pid: number;
   readonly platform: NodeJS.Platform;
-  readonly rootExited: () => boolean;
+  /** When the root started, on the clock of `Date.now()`. */
+  readonly startedAt: number;
+  /** When the root ended, on the same clock, or undefined while it runs. */
+  readonly exitedAt: () => number | undefined;
   /** Called before a Windows tree is ended by force, which Windows reports as exit code 1 and no signal. */
   readonly onForce?: () => void;
+};
+
+export type WindowsChild = {
+  readonly pid: number;
+  /** On the clock of `Date.now()`. */
+  readonly startedAt: number;
 };
 
 interface TreeTools {
@@ -15,6 +24,9 @@ interface TreeTools {
   windows(pid: number, force: boolean): Promise<boolean>;
   /** Ends one Windows process at once, without its children. */
   windowsRoot(pid: number): void;
+  windowsRuns(pid: number): boolean;
+  /** The running processes that name this PID as their parent, also once the parent has ended. */
+  windowsChildren(pid: number): Promise<readonly WindowsChild[]>;
   pause(ms: number): Promise<void>;
 }
 
@@ -53,12 +65,14 @@ const FORCED_TIMEOUT_MS: number = 30_000;
 /** How long Windows may take to report the root's exit after a forced stop. */
 const FORCED_EXIT_MS: number = 2_000;
 
+function systemProgram(...names: readonly string[]): string {
+  return path.win32.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', ...names);
+}
+
 function windows(pid: number, force: boolean): Promise<boolean> {
-  const root: string = process.env['SystemRoot'] ?? 'C:\\Windows';
-  const executable: string = path.win32.join(root, 'System32', 'taskkill.exe');
   return new Promise<boolean>((resolve: (worked: boolean) => void, reject: (error: Error) => void): void => {
     execFile(
-      executable,
+      systemProgram('taskkill.exe'),
       windowsTreeArgs(pid, force),
       { windowsHide: true, timeout: force ? FORCED_TIMEOUT_MS : POLITE_TIMEOUT_MS },
       (error: Error | null): void => {
@@ -78,13 +92,50 @@ function windowsRoot(pid: number): void {
   }
 }
 
+function windowsRuns(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch (error: unknown) {
+    return !hasCode(error, 'ESRCH');
+  }
+}
+
+/** A PID, then a local time with its minutes from UTC, as in `4321 20261224024321.872084-360`. */
+const WINDOWS_CHILD: RegExp = /^(\d+) (\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d\.\d{3})\d{3}([+-]\d{3})$/;
+
+function parseWindowsChild(line: string): WindowsChild {
+  const [pid, localTime, offset]: readonly string[] = line.replace(WINDOWS_CHILD, '$1 $2-$3-$4T$5:$6:$7Z $8').split(' ');
+  const startedAt: number = Date.parse(localTime ?? '') - Number(offset) * 60_000;
+  if (Number.isNaN(startedAt)) throw new Error(`Windows described a process as ${JSON.stringify(line)}`);
+  return { pid: Number(pid), startedAt };
+}
+
+/** Windows has no command that lists processes with their parents, except through PowerShell. */
+export function windowsChildren(pid: number): Promise<readonly WindowsChild[]> {
+  const query: string = `SELECT ProcessId, CreationDate FROM Win32_Process WHERE ParentProcessId = ${pid}`;
+  const script: string = `foreach ($p in ([wmisearcher]'${query}').Get()) { "$($p.ProcessId) $($p.CreationDate)" }`;
+  return new Promise<readonly WindowsChild[]>(
+    (resolve: (children: readonly WindowsChild[]) => void, reject: (error: Error) => void): void => {
+      execFile(
+        systemProgram('WindowsPowerShell', 'v1.0', 'powershell.exe'),
+        ['-NoProfile', '-NonInteractive', '-Command', script],
+        { windowsHide: true, timeout: FORCED_TIMEOUT_MS },
+        (error: Error | null, stdout: string): void => {
+          if (error !== null) reject(error);
+          else resolve(stdout.split(/\r?\n/).filter(Boolean).map(parseWindowsChild));
+        },
+      );
+    },
+  );
+}
+
 function pause(ms: number): Promise<void> {
   return sleep(ms);
 }
 
 async function waitForRoot(target: TreeTarget, ms: number, tools: TreeTools): Promise<boolean> {
   const deadline: number = performance.now() + ms;
-  while (!target.rootExited()) {
+  while (target.exitedAt() === undefined) {
     const remaining: number = deadline - performance.now();
     if (remaining <= 0) return false;
     await tools.pause(Math.min(remaining, 20));
@@ -92,12 +143,13 @@ async function waitForRoot(target: TreeTarget, ms: number, tools: TreeTools): Pr
   return true;
 }
 
-async function stopWindows(target: TreeTarget, signal: NodeJS.Signals, graceMs: number, tools: TreeTools): Promise<void> {
-  if (target.rootExited()) return;
+/** Resolves with whether the whole tree was ended. A root that ends first can leave its children behind. */
+async function stopWindowsRoot(target: TreeTarget, signal: NodeJS.Signals, graceMs: number, tools: TreeTools): Promise<boolean> {
+  if (target.exitedAt() !== undefined) return false;
   if (signal !== 'SIGKILL') {
     // A console process refuses the polite request, and the request itself can fail. Either way the forced stop follows.
     const asked: boolean = await tools.windows(target.pid, false).catch((): boolean => false);
-    if (target.rootExited() || (asked && (await waitForRoot(target, graceMs, tools)))) return;
+    if (target.exitedAt() !== undefined || (asked && (await waitForRoot(target, graceMs, tools)))) return false;
   }
   target.onForce?.();
   let refusal: unknown;
@@ -111,6 +163,31 @@ async function stopWindows(target: TreeTarget, signal: NodeJS.Signals, graceMs: 
     tools.windowsRoot(target.pid);
     throw new Error('Windows did not stop the process tree', { cause: refusal });
   }
+  return forced;
+}
+
+/** Windows and Node read the time from clocks that can differ by a tick or two. */
+const CLOCK_SLACK_MS: number = 50;
+
+async function stopWindows(target: TreeTarget, signal: NodeJS.Signals, graceMs: number, tools: TreeTools): Promise<void> {
+  if (await stopWindowsRoot(target, signal, graceMs, tools)) return;
+  // taskkill cannot start from a root that is gone, but its children still name it as their parent. Windows reuses
+  // PIDs, so a child that started before or after the root's own lifetime belongs to another process.
+  const from: number = target.startedAt - CLOCK_SLACK_MS;
+  const to: number = (target.exitedAt() ?? Date.now()) + CLOCK_SLACK_MS;
+  const children: readonly WindowsChild[] = await tools.windowsChildren(target.pid);
+  await Promise.all(
+    children
+      .filter(({ startedAt }: WindowsChild): boolean => startedAt >= from && startedAt <= to)
+      .map(({ pid, startedAt }: WindowsChild): Promise<void> => {
+        let endedAt: number | undefined;
+        function exitedAt(): number | undefined {
+          if (endedAt === undefined && !tools.windowsRuns(pid)) endedAt = Date.now();
+          return endedAt;
+        }
+        return stopWindows({ pid, platform: target.platform, startedAt, exitedAt }, signal, graceMs, tools);
+      }),
+  );
 }
 
 async function stopPosix(target: TreeTarget, signal: NodeJS.Signals, graceMs: number, tools: TreeTools): Promise<void> {
@@ -137,7 +214,7 @@ export async function stopOwnedTree(
   target: TreeTarget,
   signal: NodeJS.Signals,
   graceMs: number,
-  tools: TreeTools = { posix, windows, windowsRoot, pause },
+  tools: TreeTools = { posix, windows, windowsRoot, windowsRuns, windowsChildren, pause },
 ): Promise<void> {
   if (!Number.isSafeInteger(target.pid) || target.pid < 2 || target.pid === process.pid) return;
   try {
