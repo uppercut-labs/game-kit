@@ -4,10 +4,11 @@ import path from 'node:path';
 import type { AdapterHandler, Operation, OperationContext, OperationResult, ScenarioRequest } from './client.js';
 import { armDeadline, cancelledError, checkDelay, timeoutError } from './deadline.js';
 import { CappyAdapterError, failureMessage } from './errors.js';
-import { inspectMovieFrames, MOVIE_AUDIO_NAME, movieFramePath, readMovieLaunch } from './movie.js';
+import { frameTimeMs, inspectMovieFrames, MOVIE_AUDIO_NAME, movieFramePath, readMovieLaunch } from './movie.js';
 import type { MovieFrameInventory, MovieLaunch } from './movie.js';
 import { ProcessSupervisor } from './process.js';
 import type { ProcessOptions } from './process.js';
+import { ERROR_CODES } from './protocol.js';
 import type { ScenarioDefinition } from './protocol.js';
 
 type RenderProcessOptions = Omit<ProcessOptions, 'signal' | 'timeoutMs' | 'graceMs'>;
@@ -21,9 +22,20 @@ export type OfflineRenderRequest = {
   readonly run: (command: string, args?: readonly string[], options?: RenderProcessOptions) => Promise<string>;
 };
 
+export type OfflineRenderEvent = {
+  readonly name: string;
+  /** The zero-based rendered frame that first shows the event. */
+  readonly frame: number;
+  readonly payload?: unknown;
+};
+
 export type OfflineRenderOutput = {
   /** Optional WAV to put beside the frames as frame.wav. May already be in that location. */
   readonly audioPath?: string;
+  /** Sent in this order once the frames are checked, before the operation completes. */
+  readonly events?: readonly OfflineRenderEvent[];
+  /** Deletes the renderer's own files. Runs after the audio is copied, and not at all when the render failed. */
+  readonly cleanUp?: () => void | Promise<void>;
   readonly result?: Readonly<Record<string, unknown>>;
 };
 
@@ -52,6 +64,16 @@ async function requireMovie(options: OfflineRendererOptions): Promise<MovieLaunc
     throw new CappyAdapterError('MOVIE_DIR_INVALID', `cannot use movie directory: ${failureMessage(error)}`);
   }
   return launch;
+}
+
+function requireRenderedFrames(events: readonly OfflineRenderEvent[], frames: number): void {
+  for (const event of events) {
+    if (Number.isInteger(event.frame) && event.frame >= 0 && event.frame < frames) continue;
+    throw new CappyAdapterError(
+      ERROR_CODES.OPERATION_FAILED,
+      `event "${event.name}" is on frame ${event.frame}, but the renderer wrote frames 0 to ${frames - 1}`,
+    );
+  }
 }
 
 async function placeAudio(source: string, directory: string): Promise<void> {
@@ -115,7 +137,14 @@ async function runRender(
     const frames: MovieFrameInventory = await inspectMovieFrames(movie.directory);
     if (frames.count === 0) throw new CappyAdapterError('MOVIE_FRAMES_MISSING', 'the offline renderer wrote no numbered frames');
     if (!frames.contiguous) throw new CappyAdapterError('MOVIE_FRAMES_INVALID', 'numbered frames must start at zero and contain no gaps');
+    const events: readonly OfflineRenderEvent[] = outcome?.events ?? [];
+    requireRenderedFrames(events, frames.count);
     if (outcome?.audioPath !== undefined) await placeAudio(outcome.audioPath, movie.directory);
+    await outcome?.cleanUp?.();
+    if (signal.aborted) throw abortError();
+    for (const { name, frame, payload } of events) {
+      context.event(name, frameTimeMs(frame, movie.frameRate), payload, { fields: { frame } });
+    }
     return { result: { ...outcome?.result, frames: frames.count }, fields: { frame: frames.count } };
   }
 

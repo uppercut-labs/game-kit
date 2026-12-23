@@ -1,8 +1,9 @@
 import { ChildProcess, spawn } from 'node:child_process';
 import path from 'node:path';
 import { armDeadline, cancelledError, checkDelay, timeoutError } from './deadline.js';
-import type { CappyAdapterError } from './errors.js';
+import { CappyAdapterError, failureMessage } from './errors.js';
 import { ProcessTreeError, stopOwnedTree } from './process-tree.js';
+import { ERROR_CODES } from './protocol.js';
 import { refuseRenamedOption } from './renamed-option.js';
 import { OutputRing } from './ring.js';
 
@@ -28,7 +29,7 @@ export type ProcessOptions = {
 export type ExitInfo = {
   readonly code: number | null;
   readonly signal: NodeJS.Signals | null;
-  /** Spawn, cleanup, deadline or cancellation failure. */
+  /** Start, cleanup, deadline or cancellation failure. */
   readonly error?: Error;
 };
 
@@ -103,6 +104,16 @@ function attachDrain(child: ChildProcess, drainMs: number): () => Promise<void> 
   };
 }
 
+/** The operating system's code, such as ENOENT, means nothing to Cappy, so it stays on the cause. */
+function startError(command: string, cause: unknown): CappyAdapterError {
+  return new CappyAdapterError(ERROR_CODES.OPERATION_FAILED, `cannot start ${command}: ${failureMessage(cause)}`, { cause });
+}
+
+/** Node throws some start failures from spawn and reports the others with an error event. Only system errors have a syscall. */
+function isSystemError(error: unknown): boolean {
+  return error instanceof Error && 'syscall' in error;
+}
+
 /** Runs, tracks and shuts down child trees with bounded output. Commands use an argument vector, not a shell. */
 export class ProcessSupervisor {
   private readonly running: Map<ManagedProcess, RunningProcess> = new Map();
@@ -128,13 +139,19 @@ export class ProcessSupervisor {
     }
 
     const platform: NodeJS.Platform = process.platform;
-    let child: ChildProcess = spawn(command, [...args], {
-      cwd: options.cwd,
-      env: options.env,
-      detached: platform !== 'win32', // An isolated POSIX process group for descendant shutdown.
-      stdio: ['ignore', options.capture === 'stderr' ? 'ignore' : 'pipe', 'pipe'],
-      windowsHide: options.shouldHideWindow ?? true,
-    });
+    let child: ChildProcess;
+    try {
+      child = spawn(command, [...args], {
+        cwd: options.cwd,
+        env: options.env,
+        detached: platform !== 'win32', // An isolated POSIX process group for descendant shutdown.
+        stdio: ['ignore', options.capture === 'stderr' ? 'ignore' : 'pipe', 'pipe'],
+        windowsHide: options.shouldHideWindow ?? true,
+      });
+    } catch (error: unknown) {
+      if (!isSystemError(error)) throw error;
+      return { child: new ChildProcess(), output, exit: Promise.resolve({ code: null, signal: null, error: startError(command, error) }) };
+    }
     child.stdout?.on('data', (chunk: Buffer): void => output.push(chunk));
     child.stderr?.on('data', (chunk: Buffer): void => output.push(chunk));
 
@@ -173,7 +190,7 @@ export class ProcessSupervisor {
 
     child.once('error', (error: Error): void => {
       if (pid === undefined) rootExited = true;
-      raw.resolve({ code: null, signal: null, error });
+      raw.resolve({ code: null, signal: null, error: pid === undefined ? startError(command, error) : error });
     });
     child.once('exit', (code: number | null, stoppedBy: NodeJS.Signals | null): void => {
       rootExited = true;

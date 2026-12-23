@@ -4,8 +4,8 @@ import { MAX_FAILURE_CODE_LENGTH, MAX_FAILURE_MESSAGE_LENGTH } from './protocol.
 export class CappyAdapterError extends Error {
   readonly code: string;
 
-  constructor(code: string, message: string) {
-    super(message);
+  constructor(code: string, message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = 'CappyAdapterError';
     this.code = code;
   }

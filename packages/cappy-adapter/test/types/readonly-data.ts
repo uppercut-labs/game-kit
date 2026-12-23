@@ -94,6 +94,11 @@ export function data(
   if (result.result !== undefined) result.result['frames'] = 1;
   // @ts-expect-error a render result is read-only
   if (output.result !== undefined) output.result['frames'] = 1;
+  // @ts-expect-error so is the list of its events
+  output.events?.push({ name: 'HIT', frame: 0 });
+  const event = output.events?.[0];
+  // @ts-expect-error and each event
+  if (event !== undefined) event.frame = 1;
   // @ts-expect-error options are read-only
   options.build = 'other';
   // @ts-expect-error the game inside them too

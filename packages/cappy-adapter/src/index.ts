@@ -38,6 +38,7 @@ export {
 } from './movie.js';
 export {
   createOfflineRenderer,
+  type OfflineRenderEvent,
   type OfflineRenderOutput,
   type OfflineRenderRequest,
   type OfflineRenderer,
