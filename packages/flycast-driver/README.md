@@ -20,6 +20,22 @@ Stock Flycast's Lua API has no screenshot or audio capture. Pad input, memory du
 
 Without them the run fails with a message that says which one is missing.
 
+## Which `flycast.*` calls a vblank script can make
+
+The vblank callback runs on the emulation thread. A call that stops or restarts emulation from there waits on the thread it is running on, so Flycast hangs. "Capture build" below means a build with the three functions above that also hands exit and savestates to the main thread between frames.
+
+| Call | Stock build | Capture build |
+| --- | --- | --- |
+| `memory.read*`, `memory.readTable*`, `memory.write*` | Safe | Safe |
+| `input.*` | Safe | Safe |
+| `state.*` | Safe | Safe |
+| `emulator.exit()` | Can hang on the way out. `finish` and `fail` call it, and `runFlycastScript` stops Flycast after `exitGraceMs`, with `exitForced` true in the result | Safe: the main loop stops, then joins the emulation thread |
+| `emulator.saveState(slot)`, `emulator.loadState(slot)` | Unsafe: they stop emulation from inside the callback | Safe: queued and run between frames. `emulator.statePending()` is true until they have run. Either one ends a running audio capture |
+| `emulator.screenshot`, `emulator.startAudioCapture`, `emulator.stopAudioCapture` | Missing | Safe |
+| `emulator.pause()`, `emulator.stopGame()`, `emulator.startGame()` | Unsafe | Unsafe: still not handed to the main thread |
+
+`config.*`, `ui.*` and `emulator.displayNotification` are not covered here.
+
 ## A scripted run
 
 ```ts
