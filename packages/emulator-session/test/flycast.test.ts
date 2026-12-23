@@ -40,6 +40,17 @@ describe('buildFlycastConfig', () => {
     expect(Object.keys(settings)).not.toContain('config:rend.VideoRouting');
   });
 
+  it('mutes through config:aica.Volume and never writes audio:aica.Volume, which Flycast ignores', () => {
+    for (const audioMuted of [undefined, true, false]) {
+      const { settings, ini, args } = buildFlycastConfig({ audioMuted });
+      expect(Object.keys(settings)).not.toContain('audio:aica.Volume');
+      expect(args.filter((arg) => arg.startsWith('audio:aica.'))).toEqual([]);
+      expect(ini.split('[audio]')[1]?.split('[')[0]).not.toContain('aica');
+      expect(settings['config:aica.Volume']).toBe(audioMuted === false ? 100 : 0);
+      expect(settings['audio:backend']).toBe(audioMuted === false ? 'auto' : 'null');
+    }
+  });
+
   it('writes the same settings as emu.cfg sections and as -config arguments', () => {
     const { ini, args } = buildFlycastConfig({ internalHeight: 2160, luaFile: 'run.lua' });
     expect(ini).toContain('[config]\npvr.rend = 4\nrend.Resolution = 2160\n');
@@ -117,6 +128,28 @@ describe('flycastOptions', () => {
     expect(plan.env.SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS).toBe('0');
     expect(plan.muted).toBe(true);
     await expect(stat(path.join(install, 'bios', 'dc_nvmem.bin'))).rejects.toThrow();
+  });
+
+  it('copies every DLL beside the program on Windows unless told not to', async () => {
+    const install = await scratch();
+    const executable = await file(install, 'flycast.exe', 'EXE');
+    await file(install, 'libwinpthread-1.dll', 'PTHREAD');
+    await file(install, 'SDL2.DLL', 'SDL');
+    await file(install, 'readme.txt', 'TEXT');
+    await file(install, 'plugins/nested.dll', 'NESTED');
+
+    const profileDir = path.join(await scratch(), 'run');
+    const plan = await prepareLaunch(flycastOptions({ executable, profileDir, host: 'win32' }));
+    expect(plan.executable).toBe(path.join(profileDir, 'flycast.exe'));
+    expect(await readFile(path.join(profileDir, 'libwinpthread-1.dll'), 'utf8')).toBe('PTHREAD');
+    expect(await readFile(path.join(profileDir, 'SDL2.DLL'), 'utf8')).toBe('SDL');
+    await expect(stat(path.join(profileDir, 'readme.txt'))).rejects.toThrow();
+    await expect(stat(path.join(profileDir, 'nested.dll'))).rejects.toThrow();
+
+    const bare = path.join(await scratch(), 'run');
+    await prepareLaunch(flycastOptions({ executable, profileDir: bare, host: 'win32', shouldCopyDlls: false }));
+    expect(await readFile(path.join(bare, 'flycast.exe'), 'utf8')).toBe('EXE');
+    await expect(stat(path.join(bare, 'libwinpthread-1.dll'))).rejects.toThrow();
   });
 
   it('keeps an emu.cfg that already sits beside the program', async () => {

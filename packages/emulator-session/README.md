@@ -201,7 +201,7 @@ const result = await runAndCapture(
 
 | Option | What it does |
 | --- | --- |
-| `executable`, `profileDir` | Required. On Windows Flycast reads its config from the program's folder, so the program (and any `runtimeFiles`) is copied into `profileDir` unless it is already there. On macOS `HOME`, and on Linux `HOME` and the XDG folders, point into `profileDir` |
+| `executable`, `profileDir` | Required. On Windows Flycast reads its config from the program's folder, so the program is copied into `profileDir` unless it is already there, with every `.dll` in its folder (a MinGW or MSYS2 build needs them; `shouldCopyDlls: false` turns that off) and any `runtimeFiles`. On macOS `HOME`, and on Linux `HOME` and the XDG folders, point into `profileDir` |
 | `platform` | `dreamcast` (default) or `naomi`. Picks the BIOS files taken from `biosDir` |
 | `renderer` | `vulkan` (default), `opengl` or `dx11`, as `pvr.rend` 4, 0 and 2 |
 | `internalHeight` | `rend.Resolution`: 480, 960, 1440, 1920 (default) or 2160 |
@@ -213,7 +213,7 @@ const result = await runAndCapture(
 | `biosDir` | Holds `dc_boot.bin`, `dc_flash.bin`, `dc_nvmem.bin` or `naomi.zip`. Copied, never written to; a file the run folder already has is kept |
 | `loadStateSlot`, `saveStateSlot` | Load a slot when the game starts, save one when it closes. Flycast has one slot setting, so they must match. `flycastStateFile(content, slot)` is the file name, in the data folder |
 | `wrapper` | A command that starts Flycast, such as a launcher that opens it on another desktop. The program path and arguments are appended |
-| `mute` | As for any launch: true (default) is the null audio backend at volume 0 |
+| `mute` | As for any launch: true (default) sets `audio:backend=null` and `config:aica.Volume=0`. Flycast reads the volume only from `[config]`, so nothing is written to `audio:aica.Volume` |
 
 The settings go in as `-config` arguments, which override whatever the config file holds, and as an `emu.cfg` in the config folder (not written when the program already sits in `profileDir` on Windows). The environment keeps SDL from activating the window and from reading a pad while the window has no focus. `buildFlycastConfig(options)` returns the same settings as `settings`, `ini` and `args` for other launchers, and `flycastDirs(profileDir)` says where the config and data folders are.
 

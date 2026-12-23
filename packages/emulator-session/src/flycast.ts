@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { type EmulatorProfile, LaunchError, type SettingValue, applyIni, mergeSettings, renderFlags } from './profile.js';
 import type { LaunchOptions, SeedFile } from './session.js';
@@ -161,10 +162,22 @@ const UNFOCUSED_ENV: Readonly<Record<string, string>> = {
   SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS: '0',
 };
 
+/** The `.dll` files directly in `folder`, or none when it cannot be read. */
+function programDlls(folder: string): string[] {
+  try {
+    return readdirSync(folder, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.dll'))
+      .map((entry) => path.join(folder, entry.name))
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
 export interface FlycastOptions
   extends Omit<LaunchOptions, 'profile' | 'profileDir' | 'executable'>,
     Omit<FlycastConfigOptions, 'luaFile' | 'audioMuted'> {
-  /** The Flycast program. On Windows it is copied into `profileDir` unless it is already there. */
+  /** The Flycast program. On Windows it is copied into `profileDir`, with the DLLs beside it, unless it is already there. */
   executable: string;
   /** The folder for this run. Flycast's config, BIOS, saves and states live in it. */
   profileDir: string;
@@ -174,7 +187,12 @@ export interface FlycastOptions
   luaFile?: string;
   /** A folder with the BIOS files (`dc_boot.bin`, `dc_flash.bin`, `dc_nvmem.bin`, or `naomi.zip`). Never written to. */
   biosDir?: string;
-  /** Libraries the program needs beside it, copied with it on Windows. */
+  /**
+   * On Windows, copy every `.dll` in the program's folder along with the program, as a MinGW or MSYS2 build needs.
+   * Defaults to true.
+   */
+  shouldCopyDlls?: boolean;
+  /** Other files the program needs beside it, copied with it on Windows. */
   runtimeFiles?: readonly string[];
   /**
    * A command and its arguments that starts Flycast, such as a launcher that opens it on another desktop. Flycast's
@@ -195,7 +213,7 @@ export function flycastOptions(options: FlycastOptions): LaunchOptions {
   const {
     platform, renderer, internalHeight, emulateFramebuffer, fixUpscaleBleedingEdge, anisotropicFiltering,
     linearInterpolation, wideScreen, cable, threadedRendering, videoRouting, videoRoutingScale, videoRoutingVRes,
-    loadStateSlot, saveStateSlot, luaFile, biosDir, runtimeFiles, wrapper, host = process.platform,
+    loadStateSlot, saveStateSlot, luaFile, biosDir, shouldCopyDlls = true, runtimeFiles, wrapper, host = process.platform,
     executable, profileDir, profile, ...rest
   } = options;
   const root = path.resolve(profileDir);
@@ -215,7 +233,8 @@ export function flycastOptions(options: FlycastOptions): LaunchOptions {
   // Flycast on Windows reads its config from the folder of the program, so a program elsewhere gets a copy here.
   const inOwnFolder = host === 'win32' && path.relative(root, path.dirname(program)) === '';
   if (host === 'win32' && !inOwnFolder) {
-    for (const from of [program, ...(runtimeFiles ?? [])]) seeds.push({ from, to: path.basename(from), overwrite: true });
+    const dlls = shouldCopyDlls ? programDlls(path.dirname(program)) : [];
+    for (const from of new Set([program, ...dlls, ...(runtimeFiles ?? []).map((file) => path.resolve(file))])) seeds.push({ from, to: path.basename(from), overwrite: true });
     program = path.join(root, path.basename(program));
   }
   if (biosDir !== undefined) {
