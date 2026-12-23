@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createOfflineRenderer, FRAME_RATE_ENV, MOVIE_AUDIO_NAME, runAdapter, type OfflineRenderer, type OfflineRenderRequest } from '../src/index.js';
+import { createOfflineRenderer, FRAME_RATE_ENV, MOVIE_AUDIO_NAME, runAdapter, type OfflineRenderer, type OfflineRenderOutput, type OfflineRenderRequest } from '../src/index.js';
 import { FakeController } from './fake-controller.js';
 
 let folders: string[] = [];
@@ -89,6 +89,88 @@ describe('offline renderer', (): void => {
     expect(control.violations).toEqual([]);
     control.hangUp();
     expect(await session).toBe(0);
+  });
+
+  /** Renders `frames` frames at 30 fps, returns `output` and waits for the operation to end. */
+  async function renderOnce(frames: number, output: (directory: string) => OfflineRenderOutput): Promise<Rig> {
+    const directory: string = await folder();
+    const rig: Rig = await prepare(createOfflineRenderer({
+      scenarios, argv: ['--movie-dir', directory], env: { [FRAME_RATE_ENV]: '30' },
+      async render(request: OfflineRenderRequest): Promise<OfflineRenderOutput> {
+        for (let frame: number = 0; frame < frames; frame += 1) await writeFile(request.framePath(frame), 'frame');
+        return output(directory);
+      },
+    }));
+    await rig.control.waitFor((message): boolean => message.type === 'ready');
+    rig.control.start(rig.op);
+    await rig.control.waitFor((message): boolean => message.type === 'completed' || message.type === 'failed');
+    rig.control.hangUp();
+    await rig.session;
+    return rig;
+  }
+
+  it('sends the events between started and completed, timed by their frames', async (): Promise<void> => {
+    const { control, op }: Rig = await renderOnce(4, (): OfflineRenderOutput => ({
+      events: [{ name: 'INFO', frame: 0, payload: { layer: 'all' } }, { name: 'HIT', frame: 3 }],
+    }));
+    const sent = control.messages.filter((message): boolean => 'op' in message && message.op === op);
+    expect(sent.map((message): string => message.type)).toEqual(['ready', 'started', 'event', 'event', 'completed']);
+    expect(control.of('event', op)).toEqual([
+      { type: 'event', op, event: 'INFO', t: 0, frame: 0, payload: { layer: 'all' } },
+      { type: 'event', op, event: 'HIT', t: 100, frame: 3 },
+    ]);
+    expect(control.violations).toEqual([]);
+  });
+
+  it('refuses an event on a frame that was not rendered, and sends none', async (): Promise<void> => {
+    for (const frame of [2, -1, 0.5]) {
+      const { control, op }: Rig = await renderOnce(2, (): OfflineRenderOutput => ({ events: [{ name: 'INFO', frame: 0 }, { name: 'HIT', frame }] }));
+      expect(control.of('failed', op)).toMatchObject([
+        { code: 'OPERATION_FAILED', message: `event "HIT" is on frame ${frame}, but the renderer wrote frames 0 to 1` },
+      ]);
+      expect(control.of('event', op)).toEqual([]);
+      expect(control.of('completed', op)).toEqual([]);
+    }
+  });
+
+  it('cleans up after copying the audio', async (): Promise<void> => {
+    const pass: string = await folder();
+    const source: string = path.join(pass, 'pass.wav');
+    await writeFile(source, 'WAV fixture');
+    let copied: string = '';
+    const { control, op }: Rig = await renderOnce(1, (directory: string): OfflineRenderOutput => ({
+      audioPath: source,
+      cleanUp: async (): Promise<void> => {
+        copied = await readFile(path.join(directory, MOVIE_AUDIO_NAME), 'utf8');
+        await rm(pass, { recursive: true });
+      },
+    }));
+    expect(control.of('completed', op)).toHaveLength(1);
+    expect(copied).toBe('WAV fixture');
+    await expect(access(pass)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('does not clean up after a failed render', async (): Promise<void> => {
+    let cleaned: boolean = false;
+    const { control, op }: Rig = await renderOnce(0, (): OfflineRenderOutput => ({ cleanUp: (): void => { cleaned = true; } }));
+    expect(control.of('failed', op)).toMatchObject([{ code: 'MOVIE_FRAMES_MISSING' }]);
+    expect(cleaned).toBe(false);
+  });
+
+  it('names a program that cannot be started, with a protocol code', async (): Promise<void> => {
+    const directory: string = await folder();
+    const { control, op, session }: Rig = await prepare(createOfflineRenderer({
+      scenarios, argv: ['--movie-dir', directory], env: { [FRAME_RATE_ENV]: '30' },
+      async render(request: OfflineRenderRequest): Promise<void> { await request.run('definitely-not-a-renderer'); },
+    }));
+    await control.waitFor((message): boolean => message.type === 'ready');
+    control.start(op);
+    await control.waitFor((message): boolean => message.type === 'failed');
+    expect(control.of('failed', op)).toMatchObject([
+      { code: 'OPERATION_FAILED', message: expect.stringMatching(/^cannot start definitely-not-a-renderer: /) },
+    ]);
+    control.hangUp();
+    await session;
   });
 
   it('rejects empty, stale, and non-contiguous numbered frames', async (): Promise<void> => {

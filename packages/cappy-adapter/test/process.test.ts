@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { OutputRing, ProcessExitError, ProcessSupervisor } from '../src/index.js';
 
@@ -66,8 +67,27 @@ describe('ProcessSupervisor', () => {
 
   it('rejects when the command cannot be started', async () => {
     const supervisor = new ProcessSupervisor();
-    await expect(supervisor.run('definitely-not-a-command-on-this-machine')).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(supervisor.run('definitely-not-a-command-on-this-machine')).rejects.toMatchObject({
+      code: 'OPERATION_FAILED',
+      message: expect.stringMatching(/^cannot start definitely-not-a-command-on-this-machine: /),
+      cause: { code: 'ENOENT' },
+    });
     expect(supervisor.size).toBe(0);
+  });
+
+  it('reports a start failure the same way when spawn throws it', async () => {
+    const supervisor = new ProcessSupervisor();
+    const command = path.join(fileURLToPath(import.meta.url), 'tool'); // Inside a file: ENOTDIR, which spawn throws on POSIX.
+    await expect(supervisor.run(command)).rejects.toMatchObject({
+      code: 'OPERATION_FAILED',
+      message: expect.stringContaining(`cannot start ${command}: `),
+    });
+    expect(supervisor.size).toBe(0);
+  });
+
+  it('still throws for arguments spawn cannot take', () => {
+    const supervisor = new ProcessSupervisor();
+    expect(() => supervisor.start(node, ['a\0b'])).toThrow(TypeError);
   });
 
   it('reports a start failure through exit instead of rejecting', async () => {

@@ -78,7 +78,7 @@ The client answers Cappy's pings at once, even while a handler is busy, because 
 
 ## Processes with a deadline
 
-Pass the operation's signal to the process supervisor. `timeoutMs` starts at spawn; `graceMs` is the time before forced shutdown (250 ms by default). Timeouts and cancellations reject with `OPERATION_TIMEOUT` and `OPERATION_CANCELLED` after cleanup. Calling `stopAll()` waits for the owned tree and the bounded output drain; `killAll()` remains the fire-and-forget API. `runAdapter` waits on this cleanup before returning.
+Pass the operation's signal to the process supervisor. `timeoutMs` starts at spawn; `graceMs` is the time before forced shutdown (250 ms by default). Timeouts and cancellations reject with `OPERATION_TIMEOUT` and `OPERATION_CANCELLED` after cleanup. A program that cannot be started rejects with `OPERATION_FAILED` and a message that names it; the system error, with its code such as `ENOENT`, is the error's `cause`. Calling `stopAll()` waits for the owned tree and the bounded output drain; `killAll()` remains the fire-and-forget API. `runAdapter` waits on this cleanup before returning.
 
 On Windows the supervisor stops a tree with `taskkill`. A console process refuses the polite request, so it is ended by force. Each `taskkill` start can take a second or more on a busy machine, so allow for that on top of `graceMs`. `ExitInfo.signal` then names the signal you asked for, as it does on macOS and Linux.
 
@@ -179,24 +179,34 @@ if (movie !== undefined) {
 
 ## Offline renderer adapters
 
-`createOfflineRenderer({ scenarios, render })` supplies the handler, `frame_exact` capability and process supervisor for `runAdapter`. Your render function gets the validated movie directory and frame rate, zero-based `framePath`, and `run` for supervised commands. Await each command and write a continuous sequence beginning at frame 0. Return an optional WAV path and result data. The helper reports the measured frame count, not an estimate from the renderer. A missing movie flag or non-directory output fails while preparing, before the render function runs.
+`createOfflineRenderer({ scenarios, render })` supplies the handler, `frame_exact` capability and process supervisor for `runAdapter`. Your render function gets the validated movie directory and frame rate, zero-based `framePath`, and `run` for supervised commands. Await each command and write a continuous sequence beginning at frame 0. The helper reports the measured frame count, not an estimate from the renderer. A missing movie flag or non-directory output fails while preparing, before the render function runs.
 
 ```ts
 import path from 'node:path';
-import { createOfflineRenderer, runAdapter, type OfflineRenderer, type OfflineRenderRequest } from '@uppercut-labs/cappy-adapter';
+import { createOfflineRenderer, runAdapter, type OfflineRenderer, type OfflineRenderOutput, type OfflineRenderRequest } from '@uppercut-labs/cappy-adapter';
 
 let offline: OfflineRenderer = createOfflineRenderer({
   scenarios,
-  render: async ({ run, movie }: OfflineRenderRequest): Promise<void> => {
+  render: async ({ run, movie }: OfflineRenderRequest): Promise<OfflineRenderOutput> => {
     const pattern: string = path.join(movie.directory, 'frame%08d.png');
     await run('ffmpeg', [
       '-f', 'lavfi', '-i', 'testsrc2=size=96x64:rate=' + String(movie.frameRate),
       '-frames:v', '6', '-start_number', '0', '-threads', '1', pattern,
     ]);
+    return { events: [{ name: 'GOAL', frame: 4, payload: { player: 1 } }] };
   },
 });
 process.exit(await runAdapter({ adapter, game, ...offline }));
 ```
+
+Everything the render function returns is optional:
+
+| Field | What it does |
+| --- | --- |
+| `audioPath` | A WAV that the helper copies beside the frames as `frame.wav` after the render function returns, so the file must still exist then |
+| `events` | Adapter events as `{ name, frame, payload? }`. They are sent in the order given, after the frames are checked and before `completed`, with the time worked out from the frame rate. An event on a frame that was not rendered fails the operation, and none are sent |
+| `cleanUp` | Called after the audio is copied, to delete the renderer's own files. It does not run when the render fails, so the files stay for a look |
+| `result` | Data for the operation's result |
 
 ## Exports
 
@@ -222,7 +232,7 @@ The message types (`AdapterMessage`, `ControllerMessage`, `ScenarioDefinition`, 
 
 ## Moving from 1.x to 2.0
 
-2.0 changes four names and the types. The wire protocol, exit codes, timings and process stopping are the same as in 1.1.2.
+2.0 changes four names, the types and how a program that cannot be started is reported, and the offline renderer can send events. The wire protocol, exit codes, timings and process stopping are the same as in 1.1.2.
 
 ### Renamed
 
@@ -234,6 +244,22 @@ The message types (`AdapterMessage`, `ControllerMessage`, `ScenarioDefinition`, 
 | `runAdapter({ adapter, game, handler, handleSignals: false })` | `runAdapter({ adapter, game, handler, shouldHandleSignals: false })` |
 
 The old names are gone. An old import fails when the module loads, and TypeScript reports an old option name in an object literal. In plain JavaScript, `runAdapter` and the process supervisor throw a `TypeError` that gives the new option name.
+
+### A program that cannot be started
+
+In 1.x, `supervisor.run` rejected with Node's own error, and Cappy received its code, such as `ENOENT`, which the protocol does not define. In 2.0 the error is a `CappyAdapterError` with the code `OPERATION_FAILED` and a message that names the program. The exit information of `supervisor.start` holds the same error, also for the few failures that `start` used to throw. Node's error is the `cause`:
+
+```ts
+// 1.x
+if (error.code === 'ENOENT') installTheTool();
+
+// 2.0
+if (error.cause?.code === 'ENOENT') installTheTool();
+```
+
+### Events and clean-up in the offline renderer
+
+A render function can return `events`, placed by frame, and a `cleanUp` function that runs after the audio is copied. In 1.x an adapter had to wrap the helper's handler to send events, and could not delete a WAV's folder before returning. Existing render functions work unchanged.
 
 ### Data is read-only
 
