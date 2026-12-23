@@ -56,7 +56,7 @@ async function rig(body: string, env: Record<string, string> = {}): Promise<Rig>
       exitGraceMs: 2_000,
       timeoutMs: 20_000,
     },
-    calls: async () => (await readFile(log, 'utf8')).split('\n').filter(Boolean),
+    calls: async () => (await readFile(log, 'utf8')).split(/\r?\n/).filter(Boolean),
   };
 }
 
