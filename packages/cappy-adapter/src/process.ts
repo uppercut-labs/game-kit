@@ -3,6 +3,7 @@ import path from 'node:path';
 import { armDeadline, cancelledError, checkDelay, timeoutError } from './deadline.js';
 import { CappyAdapterError, failureMessage } from './errors.js';
 import { ProcessTreeError, stopOwnedTree } from './process-tree.js';
+import type { TreeTarget } from './process-tree.js';
 import { ERROR_CODES } from './protocol.js';
 import { refuseRenamedOption } from './renamed-option.js';
 import { OutputRing } from './ring.js';
@@ -36,7 +37,10 @@ export type ExitInfo = {
 export type ManagedProcess = {
   readonly child: ChildProcess;
   readonly output: OutputRing;
-  /** Settles after the process and its supervised cleanup finish. Never rejects. */
+  /**
+   * Settles after the process and its supervised cleanup finish. Never rejects. On Windows, looking for what a process
+   * left running takes about half a second, so a process that exits 0 by itself settles first and `stopAll` waits.
+   */
   readonly exit: Promise<ExitInfo>;
 };
 
@@ -117,6 +121,8 @@ function isSystemError(error: unknown): boolean {
 /** Runs, tracks and shuts down child trees with bounded output. Commands use an argument vector, not a shell. */
 export class ProcessSupervisor {
   private readonly running: Map<ManagedProcess, RunningProcess> = new Map();
+  /** The cleanups that go on after their process was reported, with the first failure for `stopAll` to report. */
+  private lateCleanup: Promise<ProcessTreeError | undefined> = Promise.resolve(undefined);
 
   get size(): number {
     return this.running.size;
@@ -139,6 +145,7 @@ export class ProcessSupervisor {
     }
 
     const platform: NodeJS.Platform = process.platform;
+    const startedAt: number = Date.now();
     let child: ChildProcess;
     try {
       child = spawn(command, [...args], {
@@ -157,7 +164,7 @@ export class ProcessSupervisor {
 
     const waitForDrain: () => Promise<void> = attachDrain(child, options.drainMs ?? 250);
     const raw: ProcessSettlement = settlement();
-    let rootExited: boolean = false;
+    let exitedAt: number | undefined;
     let stopping: Promise<void> | undefined;
     let forcedBy: NodeJS.Signals | undefined;
     let interrupted: CappyAdapterError | undefined;
@@ -170,30 +177,29 @@ export class ProcessSupervisor {
       const onForce: () => void = (): void => {
         forcedBy = initial;
       };
-      stopping = stopOwnedTree({ pid, platform, rootExited: (): boolean => rootExited, onForce }, initial, graceMs).catch(
-        (error: unknown): void => {
-          cleanupFailed = error instanceof ProcessTreeError ? error : new ProcessTreeError(error);
-          // Surface a cleanup refusal even if the OS declined to deliver a signal.
-          raw.resolve({ code: null, signal: null });
-        },
-      );
+      const target: TreeTarget = { pid, platform, startedAt, exitedAt: (): number | undefined => exitedAt, onForce };
+      stopping = stopOwnedTree(target, initial, graceMs).catch((error: unknown): void => {
+        cleanupFailed = error instanceof ProcessTreeError ? error : new ProcessTreeError(error);
+        // Surface a cleanup refusal even if the OS declined to deliver a signal.
+        raw.resolve({ code: null, signal: null });
+      });
     }
 
     function abort(): void {
-      if (!rootExited) requestStop('SIGTERM', cancelledError());
+      if (exitedAt === undefined) requestStop('SIGTERM', cancelledError());
     }
 
     const disarm: () => void = armDeadline(deadlineMs, (): void => {
-      if (!rootExited && deadlineMs !== undefined) requestStop('SIGTERM', timeoutError(deadlineMs, 'process'));
+      if (exitedAt === undefined && deadlineMs !== undefined) requestStop('SIGTERM', timeoutError(deadlineMs, 'process'));
     });
     signal?.addEventListener('abort', abort, { once: true });
 
     child.once('error', (error: Error): void => {
-      if (pid === undefined) rootExited = true;
+      if (pid === undefined) exitedAt = Date.now();
       raw.resolve({ code: null, signal: null, error: pid === undefined ? startError(command, error) : error });
     });
     child.once('exit', (code: number | null, stoppedBy: NodeJS.Signals | null): void => {
-      rootExited = true;
+      exitedAt = Date.now();
       disarm();
       // Windows has no signals. Say which stop ended the process, as Node does for its own kill().
       raw.resolve(forcedBy !== undefined && code === 1 ? { code: null, signal: forcedBy } : { code, signal: stoppedBy });
@@ -202,9 +208,16 @@ export class ProcessSupervisor {
     const exit: Promise<ExitInfo> = raw.finished.then(async (info: ExitInfo): Promise<ExitInfo> => {
       disarm();
       signal?.removeEventListener('abort', abort);
-      // POSIX groups can still have descendants after the direct child finished.
+      const hasEndedWell: boolean = stopping === undefined && info.code === 0;
+      // Descendants can still be running after the direct child finished.
       requestStop('SIGTERM');
-      await stopping;
+      if (platform === 'win32' && hasEndedWell) {
+        this.lateCleanup = Promise.all([this.lateCleanup, stopping]).then(
+          ([failed]: readonly [ProcessTreeError | undefined, void]): ProcessTreeError | undefined => failed ?? cleanupFailed,
+        );
+      } else {
+        await stopping;
+      }
       await waitForDrain();
       const error: Error | undefined = cleanupFailed ?? interrupted ?? info.error;
       return error === undefined ? info : { ...info, error };
@@ -242,5 +255,9 @@ export class ProcessSupervisor {
       const cleanup: ExitInfo | undefined = exits.find((info: ExitInfo): boolean => info.error instanceof ProcessTreeError);
       if (cleanup?.error !== undefined) throw cleanup.error;
     }
+    const lateCleanup: Promise<ProcessTreeError | undefined> = this.lateCleanup;
+    const failed: ProcessTreeError | undefined = await lateCleanup;
+    if (this.lateCleanup === lateCleanup) this.lateCleanup = Promise.resolve(undefined);
+    if (failed !== undefined) throw failed;
   }
 }

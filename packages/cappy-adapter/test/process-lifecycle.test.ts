@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { setTimeout as pause } from 'node:timers/promises';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFailed, vi } from 'vitest';
 import { ENDPOINT_ENV, ProcessSupervisor, TOKEN_ENV, runAdapter, type ManagedProcess, type Operation, type OperationContext } from '../src/index.js';
 import * as processTree from '../src/process-tree.js';
 import { FakeController } from './fake-controller.js';
@@ -91,6 +91,8 @@ function simulateWindows(): string[][] {
         }
       },
       windowsRoot(): never { throw new Error('the tree stop was enough'); },
+      windowsRuns(): never { throw new Error('nothing was left to look at'); },
+      windowsChildren: async (): Promise<readonly processTree.WindowsChild[]> => [],
       pause: async (ms: number): Promise<void> => pause(ms),
     });
   });
@@ -182,40 +184,108 @@ describe('supervised tree lifetime', { timeout: STOP_MS * 2 + 5_000 }, (): void 
   }
 });
 
+describe.runIf(onWindows)('a Windows launcher that ended before its children', { timeout: STOP_MS * 2 + 5_000 }, (): void => {
+  /** PowerShell, unlike Node, does not tie what it starts to itself. */
+  function launch(supervisor: ProcessSupervisor, afterwards: string): ManagedProcess {
+    const child: string = `Start-Process '${process.execPath}' -ArgumentList '-e','"setInterval(()=>{},1000)"' -WindowStyle Hidden -PassThru`;
+    return supervisor.start('powershell.exe', ['-NoProfile', '-Command', `$c = ${child}; "TREE $PID $($c.Id)"; ${afterwards}`], { ringChars: 200 });
+  }
+
+  it('is reported once its children are stopped, when something else ended it', async (): Promise<void> => {
+    let supervisor: ProcessSupervisor = supervise();
+    let running: ManagedProcess = launch(supervisor, 'Start-Sleep 600');
+    const pids: TreePids = await observeTree(running);
+    onTestFailed((): void => { process.kill(pids.descendant, 'SIGKILL'); });
+    expect(await stillRunning(pids.descendant)).toBe(true);
+    process.kill(pids.parent, 'SIGKILL');
+    expect(await running.exit).toEqual({ code: 1, signal: null });
+    await expectTreeStopped(pids);
+  });
+
+  it('has its children stopped by stopAll, when it ended by itself', async (): Promise<void> => {
+    let supervisor: ProcessSupervisor = supervise();
+    let running: ManagedProcess = launch(supervisor, 'exit 0');
+    expect(await running.exit).toEqual({ code: 0, signal: null });
+    const pids: TreePids = await observeTree(running);
+    onTestFailed((): void => { process.kill(pids.descendant, 'SIGKILL'); });
+    await supervisor.stopAll();
+    await expectTreeStopped(pids);
+  });
+
+  it('has a failed cleanup reported by stopAll, once, when it ended by itself', async (): Promise<void> => {
+    vi.spyOn(processTree, 'stopOwnedTree').mockImplementationOnce(async (): Promise<never> => {
+      await pause(500);
+      throw new processTree.ProcessTreeError('refused');
+    });
+    let supervisor: ProcessSupervisor = supervise();
+    await supervisor.run(process.execPath, ['-e', '0']);
+    await supervisor.run(process.execPath, ['-e', '0']);
+    await expect(supervisor.stopAll()).rejects.toThrow(processTree.ProcessTreeError);
+    await expect(supervisor.stopAll()).resolves.toBeUndefined();
+  });
+
+  it('has its children listed with the time they started', async (): Promise<void> => {
+    const before: number = Date.now();
+    let running: ManagedProcess = supervise().start(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+    const after: number = Date.now();
+    const child: processTree.WindowsChild | undefined = (await processTree.windowsChildren(process.pid)).find(({ pid }): boolean => pid === running.child.pid);
+    expect(child?.startedAt).toBeGreaterThanOrEqual(before - 50);
+    expect(child?.startedAt).toBeLessThanOrEqual(after + 50);
+  });
+});
+
 describe('stopping a Windows tree', (): void => {
   type Step = boolean | 'throws';
+  type Ending = 'polite' | 'force' | 'force, late' | 'never';
+  type Left = { readonly pid: number; readonly startedAt: number; readonly ends: Ending };
   type Outcome = { readonly calls: string[]; readonly forced: number; readonly error: unknown };
+  const ROOT: number = 4321;
+  const STARTED_AT: number = Date.now() - 60_000;
 
-  async function stop(polite: Step, force: Step, exitsAfter: 'polite' | 'force' | 'force, late' | 'never'): Promise<Outcome> {
+  /** `ends` says which request ends the root, or 'before' when it was gone already. `left` are its children by then. */
+  async function stop(polite: Step, force: Step, ends: Ending | 'before', left: readonly Left[] | 'throws' = []): Promise<Outcome> {
     let calls: string[] = [];
     let forced: number = 0;
-    let exited: boolean = false;
+    let exitedAt: number | undefined = ends === 'before' ? Date.now() : undefined;
+    let ended: Set<number> = new Set();
     const answer = (step: Step): boolean => {
       if (step === 'throws') throw new Error('taskkill timed out');
       return step;
     };
     const error: unknown = await processTree.stopOwnedTree(
-      { pid: 4321, platform: 'win32', rootExited: (): boolean => exited, onForce: (): void => { forced += 1; } }, 'SIGTERM', 20,
+      { pid: ROOT, platform: 'win32', startedAt: STARTED_AT, exitedAt: (): number | undefined => exitedAt, onForce: (): void => { forced += 1; } }, 'SIGTERM', 20,
       {
         posix(): never { throw new Error('Windows must not signal a negative pid'); },
-        async windows(_pid: number, isForced: boolean): Promise<boolean> {
-          calls.push(isForced ? 'force' : 'polite');
-          if (exitsAfter === (isForced ? 'force' : 'polite')) exited = true;
-          if (isForced && exitsAfter === 'force, late') setTimeout((): void => { exited = true; }, 60);
+        async windows(pid: number, isForced: boolean): Promise<boolean> {
+          const request: string = isForced ? 'force' : 'polite';
+          if (pid !== ROOT) {
+            calls.push(`${request} ${pid}`);
+            if (left !== 'throws' && left.find((child: Left): boolean => child.pid === pid)?.ends === request) ended.add(pid);
+            return true;
+          }
+          calls.push(request);
+          if (ends === request) exitedAt = Date.now();
+          if (isForced && ends === 'force, late') setTimeout((): void => { exitedAt = Date.now(); }, 60);
           return answer(isForced ? force : polite);
         },
         windowsRoot: (): void => { calls.push('root'); },
+        windowsRuns: (pid: number): boolean => !ended.has(pid),
+        async windowsChildren(pid: number): Promise<readonly processTree.WindowsChild[]> {
+          calls.push(`children of ${pid}`);
+          if (left === 'throws') throw new Error('PowerShell cannot start');
+          return pid === ROOT ? left : [];
+        },
         pause: async (ms: number): Promise<void> => pause(ms),
       },
     ).then((): undefined => undefined, (caught: unknown): unknown => caught);
     return { calls, forced, error };
   }
 
-  it('leaves a tree alone once it ended politely', async (): Promise<void> => {
-    expect(await stop(true, true, 'polite')).toEqual({ calls: ['polite'], forced: 0, error: undefined });
+  it('asks once, and then looks for what the tree left behind', async (): Promise<void> => {
+    expect(await stop(true, true, 'polite')).toEqual({ calls: ['polite', 'children of 4321'], forced: 0, error: undefined });
   });
 
-  it.each([['refused', false], ['not answered in time', 'throws']] as const)('forces the tree when the polite request is %s', async (_name: string, polite: Step): Promise<void> => {
+  it.each([['refused', false], ['not answered in time', 'throws']] as const)('forces the tree when the polite request is %s, with nothing left to look for', async (_name: string, polite: Step): Promise<void> => {
     expect(await stop(polite, true, 'force')).toEqual({ calls: ['polite', 'force'], forced: 1, error: undefined });
   });
 
@@ -225,6 +295,30 @@ describe('stopping a Windows tree', (): void => {
 
   it('ends the root and reports a tree it could not stop', async (): Promise<void> => {
     expect(await stop('throws', 'throws', 'never')).toMatchObject({ calls: ['polite', 'force', 'root'], error: { code: 'PROCESS_CLEANUP_FAILED' } });
+  });
+
+  it('gives what an ended root left behind the grace period, then forces it', async (): Promise<void> => {
+    const left: readonly Left[] = [{ pid: 5000, startedAt: STARTED_AT + 1_000, ends: 'force' }];
+    expect(await stop(true, true, 'before', left)).toEqual({
+      calls: ['children of 4321', 'polite 5000', 'force 5000'], forced: 0, error: undefined,
+    });
+  });
+
+  it('looks behind a child that closed politely too', async (): Promise<void> => {
+    const left: readonly Left[] = [{ pid: 5000, startedAt: STARTED_AT + 1_000, ends: 'polite' }];
+    expect(await stop(true, true, 'before', left)).toMatchObject({ calls: ['children of 4321', 'polite 5000', 'children of 5000'], error: undefined });
+  });
+
+  it('leaves the children of other processes that had the same PID alone', async (): Promise<void> => {
+    const left: readonly Left[] = [
+      { pid: 5000, startedAt: STARTED_AT - 1_000, ends: 'never' },
+      { pid: 5004, startedAt: Date.now() + 60_000, ends: 'never' },
+    ];
+    expect(await stop(true, true, 'before', left)).toEqual({ calls: ['children of 4321'], forced: 0, error: undefined });
+  });
+
+  it('reports a failed cleanup when it cannot look', async (): Promise<void> => {
+    expect(await stop(true, true, 'before', 'throws')).toMatchObject({ error: { code: 'PROCESS_CLEANUP_FAILED' } });
   });
 });
 
@@ -248,7 +342,7 @@ describe('supervisor boundaries', (): void => {
 });
 
 describe('a POSIX group that has ended but is not reaped yet', (): void => {
-  const target: processTree.TreeTarget = { pid: 4242, platform: 'darwin', rootExited: (): boolean => true };
+  const target: processTree.TreeTarget = { pid: 4242, platform: 'darwin', startedAt: 0, exitedAt: (): number => 1 };
   const refusal = (code: string): Error => Object.assign(new Error(`kill ${code}`), { code });
 
   // macOS answers EPERM, not ESRCH, until the last member is reaped.

@@ -82,6 +82,11 @@ Pass the operation's signal to the process supervisor. `timeoutMs` starts at spa
 
 On Windows the supervisor stops a tree with `taskkill`. A console process refuses the polite request, so it is ended by force. Each `taskkill` start can take a second or more on a busy machine, so allow for that on top of `graceMs`. `ExitInfo.signal` then names the signal you asked for, as it does on macOS and Linux.
 
+A launcher can also end before the game it started: it exits by itself, crashes, or something else ends it. The supervisor then stops what the launcher left running. Windows does not tie those processes to the launcher, so the supervisor looks them up once by their parent's PID and start time, which takes about half a second (longer on a busy machine). `exit` and `run()` wait for that only when the launcher did not exit with code 0. After code 0 they settle at once and the lookup goes on, so call `stopAll()` before `process.exit()`; `runAdapter` does. `stopAll()` also reports a lookup or stop that failed. Two things to know on Windows:
+
+- A background service that a command starts and leaves running, such as the server `adb` starts, counts as left running and is stopped. Start such a service outside the supervisor first.
+- A process is found through its direct parent. If the launcher started a helper, the helper started the game, and both had already ended, the game is not found.
+
 ```ts
 await supervisor.run(renderer, args, { signal: context.signal, timeoutMs: 15_000, graceMs: 200, ringChars: 2_000 });
 ```
@@ -216,7 +221,7 @@ Everything the render function returns is optional:
 | `runAdapter(options)` | Reads the launch environment, connects, waits, stops the supervisor's processes, returns an exit code |
 | `readLaunchEnvironment(env?)`, `optionValue(argv, name)` | The endpoint and token Cappy sets, and a `--name value` or `--name=value` option such as `--movie-dir` |
 | `inlineReplay(bytes, format?)`, `fileReplay(path, format?)`, `readReplayHandoff(handoff)` | Build and read the replay payload handoffs, with the SHA-256 checks. An inline payload is at most 1 MiB |
-| `ProcessSupervisor` | `run(command, args, options)` resolves with the output tail on exit code 0 and otherwise rejects with `ProcessExitError`; `start(...)` returns `{ child, output, exit }`; `killAll(signal?)` stops everything still running |
+| `ProcessSupervisor` | `run(command, args, options)` resolves with the output tail on exit code 0 and otherwise rejects with `ProcessExitError`; `start(...)` returns `{ child, output, exit }`; `killAll(signal?)` stops everything still running; `stopAll(signal?)` also waits until it has ended, with what launchers left running |
 | `followOperationLog`, `createOfflineRenderer` | Map log markers to an operation; supply a frame-exact render function |
 | `OutputRing` | The last N characters a process wrote, with `tail(lines)` |
 | `fileSha256(path)` | The SHA-256 of a file as lowercase hex, read as a stream |
