@@ -3,14 +3,11 @@ import type { CappyAdapterOptions } from './client.js';
 import { readLaunchEnvironment } from './env.js';
 import type { LaunchEnvironment } from './env.js';
 import { failureMessage } from './errors.js';
-import type { ProcessSupervisor } from './process.js';
 import { refuseRenamedOption } from './renamed-option.js';
 
 export type RunAdapterOptions = Omit<CappyAdapterOptions, 'endpoint' | 'token'> & {
   /** Where to read `CAPPY_ENDPOINT` and `CAPPY_SESSION_TOKEN`. Defaults to `process.env`. */
   readonly env?: NodeJS.ProcessEnv;
-  /** Processes to stop when the connection ends. */
-  readonly supervisor?: ProcessSupervisor;
   /** Where diagnostics go. Defaults to a line on stderr. */
   readonly log?: (line: string) => void;
   /** Stop on SIGINT and SIGTERM. Defaults to true. */

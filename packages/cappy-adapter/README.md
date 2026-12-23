@@ -82,7 +82,11 @@ Pass the operation's signal to the process supervisor. `timeoutMs` starts at spa
 
 On Windows the supervisor stops a tree with `taskkill`. A console process refuses the polite request, so it is ended by force. Each `taskkill` start can take a second or more on a busy machine, so allow for that on top of `graceMs`. `ExitInfo.signal` then names the signal you asked for, as it does on macOS and Linux.
 
-A launcher can also end before the game it started: it exits by itself, crashes, or something else ends it. The supervisor then stops what the launcher left running. Windows does not tie those processes to the launcher, so the supervisor looks them up once by their parent's PID and start time, which takes about half a second (longer on a busy machine). `exit` and `run()` wait for that only when the launcher did not exit with code 0. After code 0 they settle at once and the lookup goes on, so call `stopAll()` before `process.exit()`; `runAdapter` does. `stopAll()` also reports a lookup or stop that failed. Two things to know on Windows:
+A launcher can also end before the game it started: it exits by itself, crashes, or something else ends it. The supervisor then stops what the launcher left running. Windows does not tie those processes to the launcher, so the supervisor looks them up once by their parent's PID and start time, which takes about half a second, or a few seconds on a busy machine. `exit` and `run()` do not wait for that, whatever the exit code. `stopAll()` does, and it reports a lookup or stop that failed, so call it before `process.exit()`; `runAdapter` does.
+
+Cappy closes an adapter as soon as it hears of a failure, and ends it by force two seconds later. With the `supervisor` option of `runAdapter` or `CappyAdapter`, a failure is therefore sent once what ended launchers left running is stopped. If that did not work, the failure's message says so too.
+
+Two things to know on Windows:
 
 - A background service that a command starts and leaves running, such as the server `adb` starts, counts as left running and is stopped. Start such a service outside the supervisor first.
 - A process is found through its direct parent. If the launcher started a helper, the helper started the game, and both had already ended, the game is not found.

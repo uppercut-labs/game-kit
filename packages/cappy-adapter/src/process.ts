@@ -38,8 +38,8 @@ export type ManagedProcess = {
   readonly child: ChildProcess;
   readonly output: OutputRing;
   /**
-   * Settles after the process and its supervised cleanup finish. Never rejects. On Windows, looking for what a process
-   * left running takes about half a second, so a process that exits 0 by itself settles first and `stopAll` waits.
+   * Settles after the process and its supervised cleanup finish. Never rejects. On Windows, a process that ended without
+   * the supervisor settles at once, and what it left running is found and stopped afterwards. `stopAll` waits for that.
    */
   readonly exit: Promise<ExitInfo>;
 };
@@ -122,10 +122,18 @@ function isSystemError(error: unknown): boolean {
 export class ProcessSupervisor {
   private readonly running: Map<ManagedProcess, RunningProcess> = new Map();
   /** The cleanups that go on after their process was reported, with the first failure for `stopAll` to report. */
-  private lateCleanup: Promise<ProcessTreeError | undefined> = Promise.resolve(undefined);
+  private lateCleanup: Promise<ProcessTreeError | undefined> | undefined;
 
   get size(): number {
     return this.running.size;
+  }
+
+  /**
+   * Set while `stopAll` has a cleanup to answer for. Resolves with its failure, which `stopAll` still reports.
+   * @internal
+   */
+  get pendingCleanup(): Promise<ProcessTreeError | undefined> | undefined {
+    return this.lateCleanup;
   }
 
   start(command: string, args: readonly string[] = [], options: ProcessOptions = {}): ManagedProcess {
@@ -208,16 +216,18 @@ export class ProcessSupervisor {
     const exit: Promise<ExitInfo> = raw.finished.then(async (info: ExitInfo): Promise<ExitInfo> => {
       disarm();
       signal?.removeEventListener('abort', abort);
-      const hasEndedWell: boolean = stopping === undefined && info.code === 0;
+      const hasEndedByItself: boolean = stopping === undefined && exitedAt !== undefined;
       // Descendants can still be running after the direct child finished.
       requestStop('SIGTERM');
-      if (platform === 'win32' && hasEndedWell) {
+      if (platform === 'win32' && hasEndedByItself) {
+        // Finding them can take seconds on a busy machine, so the result does not wait. `stopAll` does.
         this.lateCleanup = Promise.all([this.lateCleanup, stopping]).then(
           ([failed]: readonly [ProcessTreeError | undefined, void]): ProcessTreeError | undefined => failed ?? cleanupFailed,
         );
-      } else {
-        await stopping;
+        await waitForDrain();
+        return info;
       }
+      await stopping;
       await waitForDrain();
       const error: Error | undefined = cleanupFailed ?? interrupted ?? info.error;
       return error === undefined ? info : { ...info, error };
@@ -255,9 +265,9 @@ export class ProcessSupervisor {
       const cleanup: ExitInfo | undefined = exits.find((info: ExitInfo): boolean => info.error instanceof ProcessTreeError);
       if (cleanup?.error !== undefined) throw cleanup.error;
     }
-    const lateCleanup: Promise<ProcessTreeError | undefined> = this.lateCleanup;
+    const lateCleanup: Promise<ProcessTreeError | undefined> | undefined = this.lateCleanup;
     const failed: ProcessTreeError | undefined = await lateCleanup;
-    if (this.lateCleanup === lateCleanup) this.lateCleanup = Promise.resolve(undefined);
+    if (this.lateCleanup === lateCleanup) this.lateCleanup = undefined;
     if (failed !== undefined) throw failed;
   }
 }
