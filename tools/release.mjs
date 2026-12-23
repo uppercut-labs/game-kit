@@ -57,7 +57,9 @@ for (const { name, version } of packages) {
 run('npm', ['run', 'check']);
 mkdirSync(join(root, 'dist-pack'), { recursive: true });
 for (const { folder, name, version } of packages) {
-  const [{ filename }] = JSON.parse(run('npm', ['pack', '--json', '--workspace', `packages/${folder}`, '--pack-destination', 'dist-pack'], { capture: true }));
+  // npm 11 reports an array of packed packages; npm 12 an object keyed by package name.
+  const report = JSON.parse(run('npm', ['pack', '--json', '--workspace', `packages/${folder}`, '--pack-destination', 'dist-pack'], { capture: true }));
+  const [{ filename }] = Array.isArray(report) ? report : Object.values(report);
   const tarball = join('dist-pack', filename);
   run(process.platform === 'win32' ? 'python' : 'python3', ['tools/release_gate.py', '--artifact', tarball]);
   const tag = `${folder}@${version}`;
