@@ -56,7 +56,8 @@ const flycast: EmulatorProfile = {
   mute: { 'audio:backend': 'null' },
   notes:
     'A setting key is `section:key` as Flycast spells it, for example `config:Debug.SerialConsoleEnabled`. ' +
-    'Set HOME in `env` to the profile folder to keep its data folder out of the real home folder.',
+    'Set HOME in `env` to the profile folder to keep its data folder out of the real home folder. `flycastOptions` ' +
+    'does that, and adds the renderer and upscaling settings, the BIOS and a Lua script.',
 };
 
 const redream: EmulatorProfile = {
