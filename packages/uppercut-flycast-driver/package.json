@@ -1,0 +1,56 @@
+{
+  "name": "@uppercut-labs/uppercut-flycast-driver",
+  "version": "1.0.0",
+  "description": "Drives Flycast from a Lua script for Dreamcast and NAOMI captures: a vblank loop with pad input, memory dumps, screenshots and done or error flags, a Node runner that stops its own process tree, and a frame-exact renderer for Cappy.",
+  "license": "MIT",
+  "author": "Uppercut Labs <packages@uppercut-labs.com>",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./lua/flycast_driver.lua": "./lua/flycast_driver.lua"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "lua",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "node -e \"require('fs').copyFileSync('../../LICENSE','LICENSE')\""
+  },
+  "keywords": [
+    "flycast",
+    "dreamcast",
+    "naomi",
+    "emulator",
+    "lua",
+    "capture",
+    "cappy"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/uppercut-labs/game-kit.git",
+    "directory": "packages/uppercut-flycast-driver"
+  },
+  "bugs": {
+    "url": "https://github.com/uppercut-labs/game-kit/issues"
+  },
+  "homepage": "https://github.com/uppercut-labs/game-kit/tree/main/packages/uppercut-flycast-driver#readme",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@uppercut-labs/cappy-adapter": "^1.1.2",
+    "@uppercut-labs/emulator-session": "^1.2.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
