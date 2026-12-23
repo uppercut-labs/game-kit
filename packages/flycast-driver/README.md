@@ -111,6 +111,8 @@ process.exit(await runAdapter({ adapter: { name: 'my-game', version: '1.0.0' }, 
 
 In the script, call `movieFrame()` on every vblank of the section to record. It writes `frame00000000.png` onward into Cappy's movie folder at Cappy's frame rate, taking one vblank in two at 30 fps and alternating two and three at 24 fps. Frame rates above the vblank rate are refused. `startAudio()` with no name writes the movie's `frame.wav`; audio runs on in console time, so keep calling `movieFrame` until `stopAudio`. Set `vblankHz: 50` in the job for a PAL game.
 
+The movie counts one vblank as 1/60 of a second, but the console's clock is a little slower, and `frame.wav` is written in console time. In Flycast a VGA frame is 6355 x 525 CPU cycles and an audio sample 4535, so the WAV gets 735.69 samples (16.68 ms at 44.1 kHz) for each 16.67 ms movie frame, and the sound runs about 56 ms a minute longer than the picture. A 60-second movie at 60 fps on a VGA run measured 60.040 s of WAV (3599 frames' worth: starting and stopping the capture inside the vblank callback loses about one frame). Cappy trims the audio to the frames, so in its master the sound falls behind the picture at that rate, which matters for movies longer than a minute or so. Frame rates that do not divide the vblank rate are refused, so `vblankHz: 59.94` with 60 fps is not accepted.
+
 `driver:event(name, payload)` during a movie is sent to Cappy as an adapter event, timed by the first movie frame that shows its vblank: the frame `movieFrame()` wrote on that vblank, or else the next one. Cappy fails a render with an event on a frame that was never written, so mark events before the last `movieFrame()` call.
 
 ## Working on it
