@@ -239,6 +239,8 @@ The message types (`AdapterMessage`, `ControllerMessage`, `ScenarioDefinition`, 
 
 2.0 changes four names, the types and how a program that cannot be started is reported, and the offline renderer can send events. The wire protocol, exit codes, timings and process stopping are the same as in 1.1.2.
 
+2.0.1 changes process stopping on Windows only: what a launcher left running when it ended first is now stopped too, as described under [Processes with a deadline](#processes-with-a-deadline).
+
 ### Renamed
 
 | 1.x | 2.0 |
