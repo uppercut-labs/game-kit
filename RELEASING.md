@@ -81,4 +81,4 @@ gh pr create --fill
 
 The script clones the five kits into `../kits`, reads each package's manifest, npm, PyPI and the release tags, and rewrites `content/kits/catalog.json`. Open the pull request even if the upload is only queued: the catalog then shows the tag install line, and a second refresh after the upload moves it to the registry. `node --import tsx scripts/refresh-kits-catalog.ts --kits ../kits --check` exits 1 when the snapshot and the sources still differ.
 
-Builds, tests and the gate run on a maintainer machine. The only hosted job is the npm upload in `publish.yml`.
+The gate runs on a maintainer machine. On GitHub, `check.yml` builds and tests pull requests, and `publish.yml` uploads to npm.

@@ -82,6 +82,7 @@ Every package is at version 1.0.0 or later; each README gives its current versio
 | Python | `uv sync --all-packages && uv run pytest` |
 | C | `./tools/check-c.sh` on macOS and Linux, `.\tools\check-c.ps1` on Windows |
 | PowerShell | `Invoke-Pester` in each module's `tests` folder, with Pester 5 or later |
+| Swift | `swift build && swift test` in `packages/mac-window-tools`, on a Mac |
 
 A package's tests must run without a display, a GPU, game data or hardware, so they run in a plain container. Fixtures are synthetic: no game ROMs, discs, dumps or copyrighted assets live in this repository.
 
