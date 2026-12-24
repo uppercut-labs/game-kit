@@ -11,7 +11,7 @@ PHI = (1.0 + 5.0**0.5) / 2.0
 
 
 def norm(v):
-    m = math.sqrt(sum(c * c for c in v))
+    m = math.sqrt(math.fsum(c * c for c in v))
     if m < 1e-12:
         return (0.0, 1.0, 0.0)
     return tuple(c / m for c in v)
@@ -30,7 +30,7 @@ def scale(v, s):
 
 
 def dot(a, b):
-    return sum(x * y for x, y in zip(a, b))
+    return math.fsum(x * y for x, y in zip(a, b))
 
 
 def cross(a, b):

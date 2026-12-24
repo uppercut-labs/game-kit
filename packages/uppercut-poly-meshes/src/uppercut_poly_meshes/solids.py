@@ -100,7 +100,7 @@ def hull_faces(points):
             continue
         seen.append(key)
         members = [m for m in range(n) if abs(dot(nrm, points[m]) - d) < 1e-6]
-        center = tuple(sum(points[m][a] for m in members) / len(members) for a in range(3))
+        center = tuple(math.fsum(points[m][a] for m in members) / len(members) for a in range(3))
         ref = norm(sub(points[members[0]], center))
         ortho = cross(nrm, ref)
         members.sort(
