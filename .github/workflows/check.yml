@@ -1,0 +1,84 @@
+name: Check
+
+# One job per language, with the commands from the README's "Working in this repo" table.
+# The tests need no display, GPU, game data or hardware.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  typescript:
+    name: TypeScript (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Process launch and shutdown differ on Windows in cappy-adapter, emulator-session and flycast-driver.
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      # flycast-driver's Lua tests skip themselves without a Lua interpreter.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends lua5.4
+      - run: npm ci
+      - run: npm run check
+
+  python:
+    name: Python
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # The oldest Python every package promises.
+          python-version: '3.10'
+          enable-cache: false
+      # uppercut-godot-render has tests against the real FFmpeg, which skip themselves without it.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: uv sync --all-packages
+      - run: uv run pytest
+
+  c:
+    name: C
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The input packages need SDL3, which Ubuntu 26.04 packages.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsdl3-dev ninja-build
+      - run: ./tools/check-c.sh
+
+  swift:
+    name: Swift
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/mac-window-tools
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: swift build
+      # The tests cover the matching rules and need no display or Screen Recording access.
+      - run: swift test
