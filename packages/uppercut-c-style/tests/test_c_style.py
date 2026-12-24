@@ -127,6 +127,24 @@ def test_byte_range_loops(repo):
     ]
 
 
+def test_a_leading_zero_is_octal(repo):
+    write(repo, "game.c", """
+        #define SLOTS 010
+        #define WIDE 0400
+        #define WRONG 09
+        void f(void) {
+            for (i32 i = 0; i < SLOTS; ++i) {}
+            for (i32 i = 0; i < 010; ++i) {}
+            for (i32 i = 0; i <= WIDE; ++i) {}
+            for (i32 i = 0; i < WRONG; ++i) {}
+        }
+    """)
+    assert messages(check_paths(repo, ["game.c"])) == [
+        "game.c:5: use u8 for the byte-range loop",
+        "game.c:6: use u8 for the byte-range loop",
+    ]
+
+
 def test_a_macro_defined_twice_with_different_values_is_skipped(repo):
     write(repo, "a.h", "#define N 4\n")
     write(repo, "b.h", "#define N 9\n")

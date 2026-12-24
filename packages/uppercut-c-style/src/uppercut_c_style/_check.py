@@ -50,6 +50,15 @@ def strip_literals(source: str) -> str:
     return LITERALS.sub(lambda m: re.sub(r"[^\n]", " ", m[0]), source)
 
 
+def _integer(literal: str) -> Optional[int]:
+    """The value of a C integer literal, or None for digits C does not allow. A leading zero means octal, as in ``010``."""
+    digits = literal.rstrip("uU")
+    try:
+        return int(digits, 8) if re.fullmatch(r"0\d+", digits) else int(digits, 0)
+    except ValueError:
+        return None
+
+
 def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8-sig")
 
@@ -66,7 +75,8 @@ class _Constants:
             text = _read(path)
             includes = _INCLUDE.findall(text)
             macros = _DEFINE.findall(strip_literals(text))
-            self._files[path] = (includes, {name: int(value, 0) for name, value in macros})
+            values = {name: _integer(value) for name, value in macros}
+            self._files[path] = (includes, {name: value for name, value in values.items() if value is not None})
         return self._files[path]
 
     def for_file(self, path: Path) -> dict[str, Optional[int]]:
@@ -124,7 +134,7 @@ def _file_findings(
         yield Finding(path, source.count("\n", 0, m.start()) + 1, "attach the pointer to its type")
     for m in loop.finditer(source):
         token = m["end"]
-        end = int(token.rstrip("uU"), 0) if token[0].isdigit() else constants.get(token)
+        end = _integer(token) if token[0].isdigit() else constants.get(token)
         if end is None:
             continue
         limit = end - (m["op"] == "<")
