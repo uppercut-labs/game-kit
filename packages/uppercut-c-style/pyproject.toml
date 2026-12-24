@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "uppercut-c-style"
-version = "1.0.0"
+version = "1.0.1"
 description = "A fixed-width C style check: integer spellings, pointer stars on the type and bounded byte-range loops, configured per repository."
 readme = "README.md"
 requires-python = ">=3.10"
