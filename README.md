@@ -67,11 +67,18 @@ Every package is at version 1.0.0 or later; each README gives its current versio
 | --- | --- |
 | [`mac-window-tools`](packages/mac-window-tools) | A macOS command line tool for capture scripts: list windows by owner, find a process's window, and capture it to a PNG without raising or focusing it |
 
+### Several languages
+
+| Package | What it does |
+| --- | --- |
+| [`frame-report`](packages/frame-report) | One meaning for frame statistics (nearest-rank percentiles, 1% low, frames late against the display's refresh rate), with one file to copy for TypeScript, Python, Rust, Godot, Swift and Kotlin and the shared cases that hold them to it |
+
 ## Installing
 
 - **npm packages** are published as `@uppercut-labs/<name>`.
 - **Python packages** are published on PyPI as `uppercut-<name>`.
 - **C packages** have no package index. A release is a git tag `<name>@<version>`; take it with CMake `FetchContent` and `SOURCE_SUBDIR packages/<name>`, or vendor the folder and `add_subdirectory` it.
+- **`frame-report`** is a file to copy from its git tag, or a Rust crate from the same tag.
 - **PowerShell modules** are imported from their folder or copied onto `$env:PSModulePath`.
 
 ## Working in this repo
@@ -82,6 +89,7 @@ Every package is at version 1.0.0 or later; each README gives its current versio
 | Python | `uv sync --all-packages && uv run pytest` |
 | C | `./tools/check-c.sh` on macOS and Linux, `.\tools\check-c.ps1` on Windows |
 | PowerShell | `Invoke-Pester` in each module's `tests` folder, with Pester 5 or later |
+| Several | `packages/frame-report/tests/run.sh`, with the languages you have, for example `run.sh python rust` |
 | Swift | `swift build && swift test` in `packages/mac-window-tools`, on a Mac |
 
 A package's tests must run without a display, a GPU, game data or hardware, so they run in a plain container. Fixtures are synthetic: no game ROMs, discs, dumps or copyrighted assets live in this repository.

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "frame-report/1",
+  "title": "Frame report",
+  "description": "How evenly a program delivered its frames. A program may add its own fields beside these.",
+  "type": "object",
+  "required": [
+    "schema", "frames", "refreshHz", "p50Ms", "p95Ms", "p99Ms", "maxMs", "averageFps", "low1Fps", "lateFrames"
+  ],
+  "properties": {
+    "schema": { "const": "frame-report/1" },
+    "frames": { "description": "How many intervals were measured.", "type": "integer", "minimum": 1 },
+    "refreshHz": {
+      "description": "The display's refresh rate, or null when nobody asked it.",
+      "type": ["number", "null"],
+      "exclusiveMinimum": 0
+    },
+    "p50Ms": { "description": "The median interval.", "type": "number", "minimum": 0 },
+    "p95Ms": { "type": "number", "minimum": 0 },
+    "p99Ms": { "type": "number", "minimum": 0 },
+    "maxMs": { "description": "The longest interval.", "type": "number", "exclusiveMinimum": 0 },
+    "averageFps": { "type": "number", "exclusiveMinimum": 0 },
+    "low1Fps": { "description": "Frames per second over the slowest 1%.", "type": "number", "exclusiveMinimum": 0 },
+    "lateFrames": {
+      "description": "Intervals over one and a half refresh periods, or null when refreshHz is null.",
+      "type": ["integer", "null"],
+      "minimum": 0
+    }
+  },
+  "if": { "properties": { "refreshHz": { "type": "null" } } },
+  "then": { "properties": { "lateFrames": { "type": "null" } } },
+  "else": { "properties": { "lateFrames": { "type": "integer" } } }
+}
