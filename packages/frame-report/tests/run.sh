@@ -16,7 +16,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
 need() { command -v "$1" >/dev/null || { echo "  no $1 here" >&2; return 1; }; }
-cases() { uvx -q --with jsonschema python tests/shared_cases.py "$@"; }
+cases() { uvx -q --python 3.12 --with jsonschema python tests/shared_cases.py "$@"; }
 
 run_python() {
   need uvx || return 1
