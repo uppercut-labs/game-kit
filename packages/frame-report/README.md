@@ -2,6 +2,8 @@
 
 One meaning for frame statistics, so numbers from a native, a web and a game build can be compared. The rule is on this page, the cases are in `cases/frames.json`, and each language has one file to copy that passes all of them: TypeScript, Python, Rust, GDScript, Swift and Kotlin.
 
+Version 1.0.0. MIT licence.
+
 ## Install
 
 Copy one file from the [`frame-report@1.0.0`](https://github.com/uppercut-labs/game-kit/tree/frame-report@1.0.0/packages/frame-report) tag. None of them needs anything but its language's standard library.
@@ -92,7 +94,3 @@ tests/run.sh python rust      # only these
 Each reader gets the same cases and one script judges the answers, against the expected numbers and the schema. The expected numbers were worked out with exact fractions, apart from any reader, and the percentiles checked with numpy's `inverted_cdf`. A language whose tool is missing fails, so name the ones you have.
 
 The Rust file also builds with 1.74.
-
-## License
-
-MIT
