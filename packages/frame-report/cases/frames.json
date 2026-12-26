@@ -1,0 +1,125 @@
+{
+ "about": "intervalsMs is a list of [how many, milliseconds]. Order does not matter. The percentiles and late frames were worked out with exact fractions and the percentiles checked with numpy's inverted_cdf. error is a word the reader's message must hold.",
+ "cases": [
+  {
+   "name": "a steady 60 Hz run has no late frame",
+   "refreshHz": 60,
+   "intervalsMs": [[600, 16.666666666666668]],
+   "report": {"schema": "frame-report/1", "frames": 600, "refreshHz": 60, "p50Ms": 16.666666666666668, "p95Ms": 16.666666666666668, "p99Ms": 16.666666666666668, "maxMs": 16.666666666666668, "averageFps": 59.99999999999999, "low1Fps": 59.99999999999999, "lateFrames": 0}
+  },
+  {
+   "name": "missing every second refresh makes every frame late, though each is as long as the median",
+   "refreshHz": 60,
+   "intervalsMs": [[600, 33.333333333333336]],
+   "report": {"schema": "frame-report/1", "frames": 600, "refreshHz": 60, "p50Ms": 33.333333333333336, "p95Ms": 33.333333333333336, "p99Ms": 33.333333333333336, "maxMs": 33.333333333333336, "averageFps": 29.999999999999996, "low1Fps": 29.999999999999996, "lateFrames": 600}
+  },
+  {
+   "name": "one missed refresh in 200",
+   "refreshHz": 60,
+   "intervalsMs": [[100, 16.6], [1, 33.4], [99, 16.7]],
+   "report": {"schema": "frame-report/1", "frames": 200, "refreshHz": 60, "p50Ms": 16.6, "p95Ms": 16.7, "p99Ms": 16.7, "maxMs": 33.4, "averageFps": 59.76036095258015, "low1Fps": 39.920159680638726, "lateFrames": 1}
+  },
+  {
+   "name": "exactly one and a half refresh periods is not late",
+   "refreshHz": 60,
+   "intervalsMs": [[1, 25], [1, 25.000001], [1, 16]],
+   "report": {"schema": "frame-report/1", "frames": 3, "refreshHz": 60, "p50Ms": 25, "p95Ms": 25.000001, "p99Ms": 25.000001, "maxMs": 25.000001, "averageFps": 45.45454476584023, "low1Fps": 39.99999840000006, "lateFrames": 1}
+  },
+  {
+   "name": "a frame that waits six periods is one late frame",
+   "refreshHz": 120,
+   "intervalsMs": [[9, 8], [1, 50]],
+   "report": {"schema": "frame-report/1", "frames": 10, "refreshHz": 120, "p50Ms": 8, "p95Ms": 50, "p99Ms": 50, "maxMs": 50, "averageFps": 81.9672131147541, "low1Fps": 20.0, "lateFrames": 1}
+  },
+  {
+   "name": "a refresh rate that is not a whole number",
+   "refreshHz": 59.94,
+   "intervalsMs": [[59, 16.683], [1, 25.03]],
+   "report": {"schema": "frame-report/1", "frames": 60, "refreshHz": 59.94, "p50Ms": 16.683, "p95Ms": 16.683, "p99Ms": 25.03, "maxMs": 25.03, "averageFps": 59.44555134262732, "low1Fps": 39.95205753096284, "lateFrames": 1}
+  },
+  {
+   "name": "nobody knows the refresh rate, so nobody knows what is late",
+   "refreshHz": null,
+   "intervalsMs": [[99, 16.7], [1, 90.5]],
+   "report": {"schema": "frame-report/1", "frames": 100, "refreshHz": null, "p50Ms": 16.7, "p95Ms": 16.7, "p99Ms": 16.7, "maxMs": 90.5, "averageFps": 57.34602592040372, "low1Fps": 11.049723756906078, "lateFrames": null}
+  },
+  {
+   "name": "20 frames of 1 to 20 ms, out of order: the ranks are 10, 19 and 20",
+   "refreshHz": 60,
+   "intervalsMs": [[1, 7], [1, 20], [1, 3], [1, 14], [1, 1], [1, 18], [1, 9], [1, 12], [1, 5], [1, 16], [1, 2], [1, 19], [1, 8], [1, 11], [1, 4], [1, 17], [1, 10], [1, 13], [1, 6], [1, 15]],
+   "report": {"schema": "frame-report/1", "frames": 20, "refreshHz": 60, "p50Ms": 10, "p95Ms": 19, "p99Ms": 20, "maxMs": 20, "averageFps": 95.23809523809524, "low1Fps": 50.0, "lateFrames": 0}
+  },
+  {
+   "name": "100 frames of 1 to 100 ms: the ranks are 50, 95 and 99",
+   "refreshHz": 60,
+   "intervalsMs": [[1, 1], [1, 38], [1, 75], [1, 12], [1, 49], [1, 86], [1, 23], [1, 60], [1, 97], [1, 34], [1, 71], [1, 8], [1, 45], [1, 82], [1, 19], [1, 56], [1, 93], [1, 30], [1, 67], [1, 4], [1, 41], [1, 78], [1, 15], [1, 52], [1, 89], [1, 26], [1, 63], [1, 100], [1, 37], [1, 74], [1, 11], [1, 48], [1, 85], [1, 22], [1, 59], [1, 96], [1, 33], [1, 70], [1, 7], [1, 44], [1, 81], [1, 18], [1, 55], [1, 92], [1, 29], [1, 66], [1, 3], [1, 40], [1, 77], [1, 14], [1, 51], [1, 88], [1, 25], [1, 62], [1, 99], [1, 36], [1, 73], [1, 10], [1, 47], [1, 84], [1, 21], [1, 58], [1, 95], [1, 32], [1, 69], [1, 6], [1, 43], [1, 80], [1, 17], [1, 54], [1, 91], [1, 28], [1, 65], [1, 2], [1, 39], [1, 76], [1, 13], [1, 50], [1, 87], [1, 24], [1, 61], [1, 98], [1, 35], [1, 72], [1, 9], [1, 46], [1, 83], [1, 20], [1, 57], [1, 94], [1, 31], [1, 68], [1, 5], [1, 42], [1, 79], [1, 16], [1, 53], [1, 90], [1, 27], [1, 64]],
+   "report": {"schema": "frame-report/1", "frames": 100, "refreshHz": 60, "p50Ms": 50, "p95Ms": 95, "p99Ms": 99, "maxMs": 100, "averageFps": 19.801980198019802, "low1Fps": 10.0, "lateFrames": 75}
+  },
+  {
+   "name": "101 frames: a rank is rounded up, never to the nearest",
+   "refreshHz": null,
+   "intervalsMs": [[50, 1], [1, 2], [44, 3], [1, 4], [3, 5], [2, 6]],
+   "report": {"schema": "frame-report/1", "frames": 101, "refreshHz": null, "p50Ms": 2, "p95Ms": 4, "p99Ms": 6, "maxMs": 6, "averageFps": 469.7674418604651, "low1Fps": 166.66666666666666, "lateFrames": null}
+  },
+  {
+   "name": "199 frames: the slowest 1% is one frame",
+   "refreshHz": null,
+   "intervalsMs": [[197, 10], [1, 20], [1, 40]],
+   "report": {"schema": "frame-report/1", "frames": 199, "refreshHz": null, "p50Ms": 10, "p95Ms": 10, "p99Ms": 20, "maxMs": 40, "averageFps": 98.0295566502463, "low1Fps": 25.0, "lateFrames": null}
+  },
+  {
+   "name": "200 frames: the slowest 1% is two frames",
+   "refreshHz": null,
+   "intervalsMs": [[198, 10], [1, 20], [1, 40]],
+   "report": {"schema": "frame-report/1", "frames": 200, "refreshHz": null, "p50Ms": 10, "p95Ms": 10, "p99Ms": 10, "maxMs": 40, "averageFps": 98.03921568627452, "low1Fps": 33.333333333333336, "lateFrames": null}
+  },
+  {
+   "name": "one frame is every number",
+   "refreshHz": 60,
+   "intervalsMs": [[1, 12.5]],
+   "report": {"schema": "frame-report/1", "frames": 1, "refreshHz": 60, "p50Ms": 12.5, "p95Ms": 12.5, "p99Ms": 12.5, "maxMs": 12.5, "averageFps": 80.0, "low1Fps": 80.0, "lateFrames": 0}
+  },
+  {
+   "name": "two frames: the median is the lower one",
+   "refreshHz": null,
+   "intervalsMs": [[1, 30], [1, 10]],
+   "report": {"schema": "frame-report/1", "frames": 2, "refreshHz": null, "p50Ms": 10, "p95Ms": 30, "p99Ms": 30, "maxMs": 30, "averageFps": 50.0, "low1Fps": 33.333333333333336, "lateFrames": null}
+  },
+  {
+   "name": "two presents in the same instant are still two frames",
+   "refreshHz": null,
+   "intervalsMs": [[1, 0], [1, 20]],
+   "report": {"schema": "frame-report/1", "frames": 2, "refreshHz": null, "p50Ms": 0, "p95Ms": 20, "p99Ms": 20, "maxMs": 20, "averageFps": 100.0, "low1Fps": 50.0, "lateFrames": null}
+  },
+  {
+   "name": "nothing measured",
+   "refreshHz": 60,
+   "intervalsMs": [],
+   "error": "no frames"
+  },
+  {
+   "name": "a clock that went back",
+   "refreshHz": 60,
+   "intervalsMs": [[3, 16.7], [1, -0.1]],
+   "error": "interval"
+  },
+  {
+   "name": "no time passed at all",
+   "refreshHz": 60,
+   "intervalsMs": [[5, 0]],
+   "error": "no time"
+  },
+  {
+   "name": "a refresh rate of zero",
+   "refreshHz": 0,
+   "intervalsMs": [[5, 16.7]],
+   "error": "refresh rate"
+  },
+  {
+   "name": "a refresh rate below zero",
+   "refreshHz": -60,
+   "intervalsMs": [[5, 16.7]],
+   "error": "refresh rate"
+  }
+ ]
+}
