@@ -3,6 +3,8 @@ extends SceneTree
 
 
 func _initialize() -> void:
+	# A script error ends this function where it stands, and Godot then waits for ever. So it is told to end first.
+	quit(1)
 	var text: String = FileAccess.get_file_as_string("res://cases.txt")
 	for line: String in text.strip_edges().split("\n"):
 		var words: PackedStringArray = line.split(" ")
@@ -17,7 +19,7 @@ func _initialize() -> void:
 			print(JSON.stringify({"error": FrameReport.find_problem(intervals, hz)}))
 		else:
 			print(report.to_json())
-	quit()
+	quit(0)
 
 
 func _read_number(text: String) -> float:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""frame-report 1.0.0: one meaning for frame statistics. The rule and the shared cases are in the package's README.
+"""frame-report 1.0.1: one meaning for frame statistics. The rule and the shared cases are in the package's README.
 
 Copy this file whole. It needs Python 3.9 or later and nothing else. As a command:
 

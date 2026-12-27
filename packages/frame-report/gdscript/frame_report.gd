@@ -1,6 +1,6 @@
 class_name FrameReport
 extends RefCounted
-## frame-report 1.0.0: one meaning for frame statistics. The rule and the shared cases are in the
+## frame-report 1.0.1: one meaning for frame statistics. The rule and the shared cases are in the
 ## package's README. Copy this file whole into the project.
 
 const SCHEMA: String = "frame-report/1"

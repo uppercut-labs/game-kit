@@ -2,25 +2,25 @@
 
 One meaning for frame statistics, so numbers from a native, a web and a game build can be compared. The rule is on this page, the cases are in `cases/frames.json`, and each language has one file to copy that passes all of them: TypeScript, Python, Rust, GDScript, Swift and Kotlin.
 
-Version 1.0.0. MIT licence.
+Version 1.0.1. MIT licence.
 
 ## Install
 
-Copy one file from the [`frame-report@1.0.0`](https://github.com/uppercut-labs/game-kit/tree/frame-report@1.0.0/packages/frame-report) tag. None of them needs anything but its language's standard library.
+Copy one file from the [`frame-report@1.0.1`](https://github.com/uppercut-labs/game-kit/tree/frame-report@1.0.1/packages/frame-report) tag. None of them needs anything but its language's standard library.
 
 | Language | File | Call |
 | --- | --- | --- |
 | TypeScript | `typescript/frame-report.ts` | `reportFrames(intervalsMs, refreshHz)` |
 | Python 3.9 or later | `python/frame_report.py` | `report_frames(intervals_ms, refresh_hz)` |
 | Rust 1.74 or later | `rust/src/lib.rs` | `FrameReport::from_intervals(&intervals_ms, refresh_hz)` |
-| Godot 4 | `gdscript/frame_report.gd` | `FrameReport.from_intervals(intervals_ms, refresh_hz)` |
+| Godot 4.4 or later | `gdscript/frame_report.gd` | `FrameReport.from_intervals(intervals_ms, refresh_hz)` |
 | Swift 6 | `swift/FrameReport.swift` | `try FrameReport(intervalsMs:refreshHz:)` |
 | Kotlin | `kotlin/FrameReport.kt` | `reportFrames(intervalsMs, refreshHz)` |
 
 Rust can also take it as a crate:
 
 ```sh
-cargo add frame-report --git https://github.com/uppercut-labs/game-kit --tag frame-report@1.0.0
+cargo add frame-report --git https://github.com/uppercut-labs/game-kit --tag frame-report@1.0.1
 ```
 
 ## Use
@@ -89,8 +89,9 @@ $ python frame_report.py judge report.json --p99-periods 1.05 --late-per-1000 1
 ```sh
 tests/run.sh                  # every language
 tests/run.sh python rust      # only these
+tests/test-godot-run.sh       # that a Godot which never ends is stopped, with stand-ins for it
 ```
 
-Each reader gets the same cases and one script judges the answers, against the expected numbers and the schema. The expected numbers were worked out with exact fractions, apart from any reader, and the percentiles checked with numpy's `inverted_cdf`. A language whose tool is missing fails, so name the ones you have.
+Each reader gets the same cases and one script judges the answers, against the expected numbers and the schema. The expected numbers were worked out with exact fractions, apart from any reader, and the percentiles checked with numpy's `inverted_cdf`. A language whose tool is missing fails, so name the ones you have. Godot is `GODOT`, the one on the path, or `/Applications/Godot.app`; the test says which, and stops it after 120 seconds (`GODOT_SECONDS`).
 
 The Rust file also builds with 1.74.
