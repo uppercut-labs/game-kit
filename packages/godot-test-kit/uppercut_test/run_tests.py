@@ -26,6 +26,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import IO, Final
@@ -43,6 +44,8 @@ TIMEOUT_SECONDS: Final[float] = 900.0
 # Once Godot has ended, its last lines are there well within one of these.
 QUIET_SECONDS: Final[float] = 1.0
 LAST_ROUNDS: Final[int] = 5
+REMOVE_TRIES: Final[int] = 25
+REMOVE_SECONDS: Final[float] = 0.2
 EXIT_PASSED: Final[int] = 0
 EXIT_FAILED: Final[int] = 1
 EXIT_NOT_RUN: Final[int] = 2
@@ -180,6 +183,15 @@ def _run(command: Sequence[str], environment: dict[str, str], timeout: float, ec
     return (None if has_expired else exit_code), reader.finish()
 
 
+def _remove_folder(folder: Path) -> None:
+    """Deletes a run's folder. On Windows a Godot that was just stopped holds its log for a moment longer."""
+    for _ in range(REMOVE_TRIES):
+        shutil.rmtree(folder, ignore_errors=True)
+        if not folder.exists():
+            return
+        time.sleep(REMOVE_SECONDS)
+
+
 def _outside_the_tests(lines: Sequence[str]) -> list[str]:
     """What was printed before the first test and after the runner's verdict."""
     started: int = next((number for number, line in enumerate(lines) if line == STARTED_MARKER), len(lines))
@@ -251,7 +263,7 @@ def run(options: Options) -> int:
                 raise NotRunError(f"the import {'took too long' if imported is None else f'exited with {imported}'}")
         exit_code, lines = _run([*command, "--script", script, "--", *_runner_arguments(options)], environment, options.timeout, echo=True)
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        _remove_folder(Path(scratch))
     problems: list[str] = _problems(exit_code, lines, options.allow_error)
     for problem in problems:
         print(f"run_tests: failed: {problem}", file=sys.stderr)

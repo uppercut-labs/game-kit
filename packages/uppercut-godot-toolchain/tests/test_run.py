@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
@@ -162,6 +164,21 @@ def test_a_run_with_its_own_folder_writes_nothing_to_the_users(godot: Path, proj
         assert (godot_folders({**os.environ, **environment}).templates / "here.txt").is_file()
     assert not place.exists()
     assert sorted(home.rglob("*")) == before
+
+
+def test_a_folder_that_is_held_for_a_moment_is_still_deleted(godot: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    delete: Callable[..., None] = shutil.rmtree
+    tries: list[Path] = []
+
+    def held_twice(folder: Path, ignore_errors: bool = False) -> None:
+        tries.append(folder)
+        if len(tries) > 2:
+            delete(folder, ignore_errors=ignore_errors)
+
+    monkeypatch.setattr("uppercut_godot_toolchain.run.shutil.rmtree", held_twice)
+    with own_user_folder(godot):
+        pass
+    assert len(tries) == 3 and not tries[0].exists()
 
 
 def test_a_kept_folder_carries_over_and_keeps_its_settings(godot: Path, project: Path, tmp_path: Path) -> None:

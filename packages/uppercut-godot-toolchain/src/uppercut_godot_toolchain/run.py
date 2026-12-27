@@ -5,11 +5,13 @@ from __future__ import annotations
 import contextlib
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,6 +32,8 @@ SHOWN_ERRORS: Final[int] = 20
 QUIET_SECONDS: Final[float] = 1.0
 """Once Godot has ended, its last lines are there well within this."""
 LAST_ROUNDS: Final[int] = 5
+REMOVE_TRIES: Final[int] = 25
+REMOVE_SECONDS: Final[float] = 0.2
 
 
 @dataclass(frozen=True)
@@ -60,6 +64,15 @@ def _stop(process: subprocess.Popen[str]) -> None:
         os.killpg(process.pid, signal.SIGKILL)
 
 
+def _remove_folder(folder: Path) -> None:
+    """Deletes a run's folder. On Windows a Godot that was just stopped holds its log for a moment longer."""
+    for _ in range(REMOVE_TRIES):
+        shutil.rmtree(folder, ignore_errors=True)
+        if not folder.exists():
+            return
+        time.sleep(REMOVE_SECONDS)
+
+
 @contextlib.contextmanager
 def own_user_folder(program: Path, folder: Path | None = None) -> Iterator[dict[str, str]]:
     """The variables that give a run ``folder`` for ``user://`` and the editor's settings.
@@ -70,8 +83,11 @@ def own_user_folder(program: Path, folder: Path | None = None) -> Iterator[dict[
     if folder is not None:
         yield prepare_user_folder(folder, release)
         return
-    with tempfile.TemporaryDirectory(prefix="godot-user-", ignore_cleanup_errors=True) as scratch:
-        yield prepare_user_folder(Path(scratch), release)
+    scratch: Path = Path(tempfile.mkdtemp(prefix="godot-user-"))
+    try:
+        yield prepare_user_folder(scratch, release)
+    finally:
+        _remove_folder(scratch)
 
 
 def _printable(text: str) -> str:
