@@ -105,7 +105,8 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libsm6 libxfixes3 libxi6 libxkbcommon0 libxrender1 libxxf86vm1
       # The bpy module is published for Python 3.13 only.
-      - run: uv run --no-project --python 3.13 --with-editable '.[test]' pytest
+      # GitHub's Macs are virtual, and a render on their graphics card never ends. A real Mac runs this test.
+      - run: uv run --no-project --python 3.13 --with-editable '.[test]' pytest ${{ runner.os == 'macOS' && '--deselect tests/test_inside.py::test_auto_and_gpu_agree_about_this_machine' || '' }}
         working-directory: packages/uppercut-blender-run
 
   c:

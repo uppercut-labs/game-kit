@@ -102,6 +102,7 @@ On a computer without the Blender program, `pip install bpy` gives an ordinary P
 
 - `export_glb` applies modifiers, and Blender then leaves shape keys out. Pass `more={"export_apply": False}` for a mesh that has them.
 - `use_device` is for Cycles. EEVEE needs a graphics card and picks it itself.
+- In a virtual Mac, such as GitHub's, ask for `cpu`: `auto` finds the virtual graphics card, and a render on it does not end. Give the run a `--timeout` there.
 - An error that a handler catches and prints in its own words cannot be noticed. Use `--output` as well.
 
 ## Tests
