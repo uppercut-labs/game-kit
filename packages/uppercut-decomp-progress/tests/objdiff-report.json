@@ -1,0 +1,233 @@
+{
+  "measures": {
+    "fuzzy_match_percent": 64.16049,
+    "total_code": "81",
+    "matched_code": "37",
+    "matched_code_percent": 45.679012,
+    "total_data": "192",
+    "matched_data": "128",
+    "matched_data_percent": 66.66667,
+    "total_functions": 6,
+    "matched_functions": 3,
+    "matched_functions_percent": 50.0,
+    "complete_code": "29",
+    "complete_code_percent": 35.802467,
+    "complete_data": "64",
+    "complete_data_percent": 33.333336,
+    "total_units": 3,
+    "complete_units": 1
+  },
+  "units": [
+    {
+      "name": "game/a",
+      "measures": {
+        "fuzzy_match_percent": 99.86957,
+        "total_code": "23",
+        "matched_code": "8",
+        "matched_code_percent": 34.782608,
+        "total_data": "64",
+        "matched_data": "64",
+        "matched_data_percent": 100.0,
+        "total_functions": 2,
+        "matched_functions": 1,
+        "matched_functions_percent": 50.0,
+        "total_units": 1
+      },
+      "sections": [
+        {
+          "name": ".bss",
+          "fuzzy_match_percent": 100.0,
+          "metadata": {}
+        },
+        {
+          "name": ".data",
+          "fuzzy_match_percent": 100.0,
+          "metadata": {}
+        },
+        {
+          "name": ".eh_frame",
+          "size": "64",
+          "fuzzy_match_percent": 100.0,
+          "metadata": {}
+        },
+        {
+          "name": ".text",
+          "size": "23",
+          "fuzzy_match_percent": 99.86957,
+          "metadata": {}
+        }
+      ],
+      "functions": [
+        {
+          "name": "add",
+          "size": "8",
+          "fuzzy_match_percent": 100.0,
+          "metadata": {},
+          "address": "0"
+        },
+        {
+          "name": "twice",
+          "size": "15",
+          "fuzzy_match_percent": 99.8,
+          "metadata": {},
+          "address": "8"
+        }
+      ],
+      "metadata": {
+        "progress_categories": [
+          "game"
+        ]
+      }
+    },
+    {
+      "name": "game/b",
+      "measures": {
+        "fuzzy_match_percent": 100.0,
+        "total_code": "29",
+        "matched_code": "29",
+        "matched_code_percent": 100.0,
+        "total_data": "64",
+        "matched_data": "64",
+        "matched_data_percent": 100.0,
+        "total_functions": 2,
+        "matched_functions": 2,
+        "matched_functions_percent": 100.0,
+        "complete_code": "29",
+        "complete_code_percent": 100.0,
+        "complete_data": "64",
+        "complete_data_percent": 100.0,
+        "total_units": 1,
+        "complete_units": 1
+      },
+      "sections": [
+        {
+          "name": ".bss",
+          "fuzzy_match_percent": 100.0,
+          "metadata": {}
+        },
+        {
+          "name": ".data",
+          "fuzzy_match_percent": 100.0,
+          "metadata": {}
+        },
+        {
+          "name": ".eh_frame",
+          "size": "64",
+          "fuzzy_match_percent": 100.0,
+          "metadata": {}
+        },
+        {
+          "name": ".text",
+          "size": "29",
+          "fuzzy_match_percent": 100.0,
+          "metadata": {}
+        }
+      ],
+      "functions": [
+        {
+          "name": "zero",
+          "size": "10",
+          "fuzzy_match_percent": 100.0,
+          "metadata": {},
+          "address": "0"
+        },
+        {
+          "name": "last",
+          "size": "19",
+          "fuzzy_match_percent": 100.0,
+          "metadata": {},
+          "address": "10"
+        }
+      ],
+      "metadata": {
+        "complete": true,
+        "progress_categories": [
+          "game"
+        ]
+      }
+    },
+    {
+      "name": "library/lib",
+      "measures": {
+        "total_code": "29",
+        "total_data": "64",
+        "total_functions": 2,
+        "total_units": 1
+      },
+      "sections": [
+        {
+          "name": ".bss",
+          "metadata": {}
+        },
+        {
+          "name": ".data",
+          "metadata": {}
+        },
+        {
+          "name": ".eh_frame",
+          "size": "64",
+          "metadata": {}
+        },
+        {
+          "name": ".text",
+          "size": "29",
+          "metadata": {}
+        }
+      ],
+      "functions": [
+        {
+          "name": "zero",
+          "size": "10",
+          "metadata": {},
+          "address": "0"
+        },
+        {
+          "name": "last",
+          "size": "19",
+          "metadata": {},
+          "address": "10"
+        }
+      ],
+      "metadata": {
+        "progress_categories": [
+          "library"
+        ]
+      }
+    }
+  ],
+  "version": 2,
+  "categories": [
+    {
+      "id": "game",
+      "name": "Game",
+      "measures": {
+        "fuzzy_match_percent": 99.94231,
+        "total_code": "52",
+        "matched_code": "37",
+        "matched_code_percent": 71.15385,
+        "total_data": "128",
+        "matched_data": "128",
+        "matched_data_percent": 100.0,
+        "total_functions": 4,
+        "matched_functions": 3,
+        "matched_functions_percent": 75.0,
+        "complete_code": "29",
+        "complete_code_percent": 55.76923,
+        "complete_data": "64",
+        "complete_data_percent": 50.0,
+        "total_units": 2,
+        "complete_units": 1
+      }
+    },
+    {
+      "id": "library",
+      "name": "Library",
+      "measures": {
+        "total_code": "29",
+        "total_data": "64",
+        "total_functions": 2,
+        "total_units": 1
+      }
+    }
+  ]
+}
