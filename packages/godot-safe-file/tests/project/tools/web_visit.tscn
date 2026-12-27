@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tools/web_visit.gd" id="1"]
+
+[node name="WebVisit" type="Node"]
+script = ExtResource("1")

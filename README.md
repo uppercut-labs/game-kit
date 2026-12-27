@@ -4,7 +4,7 @@ Small, focused packages from Uppercut Labs for making, porting, testing and capt
 
 ## Packages
 
-Every package is at version 1.0.0 or later; each README gives its current version. npm packages are on npm under `@uppercut-labs`, Python packages are on PyPI with the `uppercut-` prefix, and C and Swift packages are released as git tags `<name>@<version>` in this repository.
+Every package is at version 1.0.0 or later; each README gives its current version. npm packages are on npm under `@uppercut-labs`, Python packages are on PyPI with the `uppercut-` prefix, and C, GDScript and Swift packages are released as git tags `<name>@<version>` in this repository.
 
 ### TypeScript
 
@@ -20,11 +20,15 @@ Every package is at version 1.0.0 or later; each README gives its current versio
 | Package | What it does |
 | --- | --- |
 | [`uppercut-bizhawk-driver`](packages/uppercut-bizhawk-driver) | Drives BizHawk: a pinned, checked install, a private config per run, Lua table configs, a launch that stops only its own process, and a wait for the script's result file |
+| [`uppercut-blender-run`](packages/uppercut-blender-run) | Runs a Python script in Blender with no window and fails when the script failed, with an empty scene, a render device that exists and a GLB export that is read back |
 | [`uppercut-c-style`](packages/uppercut-c-style) | Checks a repository's C against a fixed-width integer style: no plain `int` or `uint32_t`, pointer stars on the type, byte-range loops on the 8-bit alias, with per-repository ABI exemptions and excludes |
 | [`uppercut-chiptune-synth`](packages/uppercut-chiptune-synth) | Deterministic chiptune audio for console homebrew: square, triangle and noise voices, envelopes, step sequencing, WAV and raw PCM output |
+| [`uppercut-decomp-progress`](packages/uppercut-decomp-progress) | Counts the functions, code bytes and files that a matching decompilation has proved, from a census or an objdiff report, and keeps its progress file and badge true |
 | [`uppercut-gba-asset-export`](packages/uppercut-gba-asset-export) | Exports indexed pixel art for the Game Boy Advance: BGR555 palettes, 4bpp tiles, grit-style C files, 4bpp BMP, Butano JSON and GIMP palettes |
 | [`uppercut-gba-rom-verify`](packages/uppercut-gba-rom-verify) | Checks a built Game Boy Advance ROM and its ELF before release: logo, title, game and maker codes, header complement, size and alignment, with a SHA-256 to pin |
+| [`uppercut-godot-check`](packages/uppercut-godot-check) | Checks a Godot project with one command: imports it, compiles every script with type warnings as errors, loads every scene and resource, and follows every path and UID |
 | [`uppercut-godot-render`](packages/uppercut-godot-render) | Renders a Godot scene offline with Movie Maker and checks it: frame count, size, blank frames, per-frame hashes, bt709 H.264 and a JSON manifest |
+| [`uppercut-godot-toolchain`](packages/uppercut-godot-toolchain) | Gets a pinned Godot and its export templates with checked hashes, finds an installed one, and runs a project with a `user://` folder of its own and a result that can be trusted |
 | [`uppercut-iso-normalize`](packages/uppercut-iso-normalize) | Builds a PlayStation 2 data disc from an ELF with pycdlib and makes disc images byte-reproducible: fixed dates, ISO 9660 version suffixes and a checked SYSTEM.CNF and ELF |
 | [`uppercut-iso9660`](packages/uppercut-iso9660) | Reads ISO 9660 disc images in 2048 and 2352-byte sectors: walks directories, extracts files with a SHA-256, finds a PS2 disc's SYSTEM.CNF and boot ELF |
 | [`uppercut-ps2-disc-logo`](packages/uppercut-ps2-disc-logo) | Reads, checks and writes the PS2 boot logo a licensed disc stores encrypted in sectors 0-11, so a homebrew disc boots like a retail one; the logo itself is never shipped |
@@ -36,6 +40,9 @@ Every package is at version 1.0.0 or later; each README gives its current versio
 | [`uppercut-poly-meshes`](packages/uppercut-poly-meshes) | Regular-polyhedron meshes (exact vertices, exact hull, icosphere) and C-array emitters for float and fixed-point console layouts |
 | [`uppercut-port-proof`](packages/uppercut-port-proof) | The proof run of a recompiled game port: PPM frame dumps to PNG, frame MD5 comparison, WAV statistics, press scripts and a debug-socket driver |
 | [`uppercut-ps2-match`](packages/uppercut-ps2-match) | PlayStation 2 matching decompilation: compile one function and check its bytes, place data, split C files, fetch a pinned toolchain, audit a public repo |
+| [`uppercut-ps-adpcm`](packages/uppercut-ps-adpcm) | Compresses 16-bit sound for the PlayStation and PlayStation 2 sound chips and decodes it as they do, with loops, loop flags and VAG files |
+| [`uppercut-ps2-memory-card`](packages/uppercut-ps2-memory-card) | Reads, changes and checks PlayStation 2 memory card images, and makes empty, nearly full and unformatted cards for tests |
+| [`uppercut-ps2-save-icon`](packages/uppercut-ps2-save-icon) | Writes, reads, checks and draws the `icon.sys` and icon model that give a PlayStation 2 save its title and picture in the console's browser |
 | [`uppercut-retro-pixels`](packages/uppercut-retro-pixels) | Retro console pixel formats and texture layouts as pure functions: RGB565, ARGB4444, ARGB1555, RGBA5551 and BGR555, the PSP swizzle, GameCube RGBA8 tiles, the original Xbox swizzle, RLE, palette ramps and a glyph-atlas packer |
 | [`uppercut-rom-headers`](packages/uppercut-rom-headers) | Computes, fixes and verifies the header checksums of Nintendo 64, Mega Drive and 32X, and Game Boy Advance ROMs |
 | [`uppercut-sound-effect-synth`](packages/uppercut-sound-effect-synth) | Deterministic procedural sound effects: envelopes, filtered noise, sweeps, seeded variation and WAV output |
@@ -61,6 +68,15 @@ Every package is at version 1.0.0 or later; each README gives its current versio
 | [`save-block`](packages/save-block) | Saved data that survives a power cut, a wrong disc and a bad card: two alternating checksummed, versioned slots, each save read back before it counts |
 | [`sgdk-host-stub`](packages/sgdk-host-stub) | Builds a Mega Drive game's logic with a host compiler and runs it under ctest: a stub genesis.h records tiles, palettes, sprites, sound, SRAM and pad reads |
 
+### GDScript
+
+| Package | What it does |
+| --- | --- |
+| [`godot-mesh-kit`](packages/godot-mesh-kit) | Builds low-poly meshes with every face on the right side: a vertex and face collector, lathes, tubes, arches and islands, and a check that finds faces turned the wrong way |
+| [`godot-players-input`](packages/godot-players-input) | Local players over Godot's Input Map: which pad each player holds, keys and buttons that players set themselves, and the button names of the pad in hand |
+| [`godot-safe-file`](packages/godot-safe-file) | Saves that are written whole or not at all, with the save before them kept as a backup, and a version |
+| [`godot-test-kit`](packages/godot-test-kit) | A small test addon and a runner whose exit code can be trusted: a test that hits a script error, checks nothing or never ends fails the run |
+
 ### Swift
 
 | Package | What it does |
@@ -78,6 +94,7 @@ Every package is at version 1.0.0 or later; each README gives its current versio
 - **npm packages** are published as `@uppercut-labs/<name>`.
 - **Python packages** are published on PyPI as `uppercut-<name>`.
 - **C packages** have no package index. A release is a git tag `<name>@<version>`; take it with CMake `FetchContent` and `SOURCE_SUBDIR packages/<name>`, or vendor the folder and `add_subdirectory` it.
+- **GDScript packages** are addons: copy the folder inside the package from its git tag `<name>@<version>` to `addons/` in the project. Each README has a command that does it.
 - **`frame-report`** is a file to copy from its git tag, or a Rust crate from the same tag.
 - **PowerShell modules** are imported from their folder or copied onto `$env:PSModulePath`.
 
@@ -90,9 +107,12 @@ Every package is at version 1.0.0 or later; each README gives its current versio
 | C | `./tools/check-c.sh` on macOS and Linux, `.\tools\check-c.ps1` on Windows |
 | PowerShell | `Invoke-Pester` in each module's `tests` folder, with Pester 5 or later |
 | Several | `packages/frame-report/tests/run.sh`, with the languages you have, for example `run.sh python rust` |
+| GDScript | `packages/godot-mesh-kit/tests/run.sh` and `packages/godot-players-input/tests/run.sh`, with Godot 4.5 or later; the tests of the other two run with the Python ones |
 | Swift | `swift build && swift test` in `packages/mac-window-tools`, on a Mac |
 
 A package's tests must run without a display, a GPU, game data or hardware, so they run in a plain container. Fixtures are synthetic: no game ROMs, discs, dumps or copyrighted assets live in this repository.
+
+The Python tests that need Godot 4.7.2 skip themselves without it: `uv run godot-toolchain install` gets it. The ones that need Blender skip themselves too; the package's README says how to run them.
 
 See [RELEASING.md](RELEASING.md) for how a version is released.
 

@@ -11,7 +11,11 @@ package = false
 members = ["packages/uppercut-*"]
 
 [dependency-groups]
-dev = ["pytest==8.4.2"]
+dev = [
+  "pytest==8.4.2",
+  # A separate program that reads and writes memory cards, for the tests of the two packages about them.
+  "mymcplusplus==3.2.0",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["packages"]
