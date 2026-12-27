@@ -43,7 +43,7 @@ Every package is at version 1.0.0 or later; each README gives its current versio
 | [`uppercut-ps-adpcm`](packages/uppercut-ps-adpcm) | Compresses 16-bit sound for the PlayStation and PlayStation 2 sound chips and decodes it as they do, with loops, loop flags and VAG files |
 | [`uppercut-ps2-memory-card`](packages/uppercut-ps2-memory-card) | Reads, changes and checks PlayStation 2 memory card images, and makes empty, nearly full and unformatted cards for tests |
 | [`uppercut-ps2-save-icon`](packages/uppercut-ps2-save-icon) | Writes, reads, checks and draws the `icon.sys` and icon model that give a PlayStation 2 save its title and picture in the console's browser |
-| [`uppercut-retro-pixels`](packages/uppercut-retro-pixels) | Retro console pixel formats and texture layouts as pure functions: RGB565, ARGB4444, ARGB1555, RGBA5551 and BGR555, the PSP swizzle, GameCube RGBA8 tiles, the original Xbox swizzle, RLE, palette ramps and a glyph-atlas packer |
+| [`uppercut-retro-pixels`](packages/uppercut-retro-pixels) | Retro console pixel formats and texture layouts as pure functions: RGB565, ARGB4444, ARGB1555, RGBA5551 and BGR555, the PSP swizzle, GameCube RGBA8 tiles, the original Xbox swizzle, the PlayStation 2's alpha, palette order and texture memory layout, RLE, palette ramps and a glyph-atlas packer |
 | [`uppercut-rom-headers`](packages/uppercut-rom-headers) | Computes, fixes and verifies the header checksums of Nintendo 64, Mega Drive and 32X, and Game Boy Advance ROMs |
 | [`uppercut-sound-effect-synth`](packages/uppercut-sound-effect-synth) | Deterministic procedural sound effects: envelopes, filtered noise, sweeps, seeded variation and WAV output |
 

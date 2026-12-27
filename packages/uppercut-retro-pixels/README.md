@@ -1,6 +1,6 @@
 # uppercut-retro-pixels
 
-The pixel arithmetic that console ports keep retyping, as pure functions on bytes, integers and tuples: 16-bit colour formats, red/blue swap, the PSP block swizzle, the GameCube `RGBA8` tile layout and the original Xbox texture swizzle (each with its inverse), run-length coding, palette ramps and padded palettes, and a glyph-atlas packer that writes the metrics as a C header. Standard library only; no Pillow, no numpy. Turning a PNG into RGBA bytes (and running ImageMagick or a texture converter) stays with the caller.
+The pixel arithmetic that console ports keep retyping, as pure functions on bytes, integers and tuples: 16-bit colour formats, red/blue swap, the PSP block swizzle, the GameCube `RGBA8` tile layout the original Xbox texture swizzle and the PlayStation 2's texture memory (each with its inverse), run-length coding, palette ramps and padded palettes, and a glyph-atlas packer that writes the metrics as a C header. Standard library only; no Pillow, no numpy. Turning a PNG into RGBA bytes (and running ImageMagick or a texture converter) stays with the caller.
 
 ```sh
 pip install uppercut-retro-pixels
@@ -59,6 +59,39 @@ In the PSP layout a byte at `(x, y)` lands at `((y // 8) * (row_bytes // 16) + x
 `GX_TF_RGBA8` cuts the image into 4x4 tiles, left to right, then top to bottom. Each tile takes 64 bytes: the alpha and red of its 16 pixels in row order (`A R A R ...`), then their green and blue (`G B G B ...`). For a mipmapped texture, pack each level with its own call and write them one after another.
 
 The NV2A layout interleaves the bits of x and y, x in the lowest bit, so a square texture is in Morton order (`nv2a_index(x, y, n, n) == morton_index(y, x, bits)`). When one side is longer, its extra high bits go on top: in an 8 by 2 texture the bits are x0, y0, x1, x2 from the lowest. Pixels are copied whole and their bytes are not reordered, so convert an `A8R8G8B8` texture to `BGRA` byte order before swizzling.
+
+## PlayStation 2 textures
+
+The arithmetic between an ordinary image and a texture on the console's Graphics Synthesizer (GS): alpha where 128 is opaque, palettes in the CSM1 order the hardware reads, and the layout of its memory, for uploads and for reading dumps.
+
+```python
+from uppercut_retro_pixels import GS_PAGE_BYTES, PSMCT32, PSMT8, GsRect, gs_read, gs_write, pack_gs_clut
+
+# An 8-bit texture: its indices go up in reading order, and the GS swizzles them as they arrive.
+clut = pack_gs_clut([(level, level, 255, 255) for level in range(256)])   # 1,024 bytes, CSM1 order, alpha 128
+
+# The same kind of texture rearranged to upload as 32-bit color at half its size, which is faster on the console
+index = bytes(range(256)) * 32                       # 128 by 64 pixels, one page
+memory = bytearray(GS_PAGE_BYTES)
+gs_write(memory, PSMT8, GsRect(128, 64, buffer_width=128), index)
+colors = gs_read(memory, PSMCT32, GsRect(64, 32, buffer_width=64))
+upload = b"".join(color.to_bytes(4, "little") for color in colors)
+```
+
+| Name | What it does |
+| --- | --- |
+| `gs_alpha(a)`, `alpha_from_gs(a)` | Alpha between 0..255 and the GS's 0..128. Halves round up, so nothing that shows becomes 0. |
+| `csm1_index(i)`, `csm1_order(entries)` | Where a palette entry is stored, and a whole palette reordered. Both are their own inverse. |
+| `pack_gs_clut(colors, *, size=256, depth=32)`, `unpack_gs_clut(data, *, depth=32)` | A palette of `(r, g, b, a)` colors to and from the bytes of a CLUT, at 32 or 16 bits an entry. |
+| `pack_gs_rgba32(rgba)`, `unpack_gs_rgba32(data)` | True color: only the alpha changes. |
+| `gs_address(gs_format, x, y, *, buffer_width, base_block=0)` | Where the GS keeps a pixel, in pixels of the format. |
+| `gs_write(memory, gs_format, rect, pixels)`, `gs_read(memory, gs_format, rect)` | A rectangle of pixels into and out of the GS's memory, whole pages of 8,192 bytes. |
+| `GsRect(width, height, buffer_width, base_block=0, x=0, y=0)` | The rectangle. `buffer_width` is in pixels and `base_block` in blocks of 256 bytes, as in the registers. |
+| `PSMCT32`, `PSMCT16`, `PSMCT16S`, `PSMT8`, `PSMT4`, `GS_FORMATS` | The formats, each with its register code, size and page. |
+
+`pack(ABGR1555, rgba)` makes PSMCT16 pixels, and `pack_nibbles` has the PSMT4 index order. The formats that share memory with another (PSMCT24, PSMT8H, PSMT4HL, PSMT4HH), the depth formats and CSM2 palettes are not covered. The layouts are checked against the published tables and against the formula texture tools use for the 32-bit upload; the tests draw nothing on a console or an emulator.
+
+`gs_write` and `gs_read` go one pixel at a time. A program that reads thousands of rectangles from a dump should build its own table from `gs_address`.
 
 ## Run-length coding
 
