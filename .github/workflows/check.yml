@@ -56,6 +56,58 @@ jobs:
       - run: uv sync --all-packages
       - run: uv run pytest
 
+  godot:
+    name: Godot ${{ matrix.godot }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest Godot the addons promise, and the one the toolchain is pinned to.
+        include:
+          - { os: ubuntu-latest, godot: 4.7.2 }
+          - { os: ubuntu-latest, godot: 4.5.2 }
+          - { os: macos-latest, godot: 4.7.2 }
+    env:
+      GODOT_TEST_VERSION: ${{ matrix.godot }}
+      # Without it a test that finds no Godot skips itself.
+      REQUIRE_GODOT: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.10'
+          enable-cache: false
+      - run: uv sync --all-packages
+      - run: echo "GODOT=$(uv run godot-toolchain install --version "$GODOT_TEST_VERSION")" >> "$GITHUB_ENV"
+      - run: packages/godot-mesh-kit/tests/run.sh
+      - run: packages/godot-players-input/tests/run.sh
+      - run: uv run pytest packages/uppercut-godot-toolchain packages/uppercut-godot-check packages/godot-test-kit packages/godot-safe-file
+
+  blender:
+    name: Blender (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      # Blender's own Python module has shared libraries of the desktop as dependencies on Linux, and opens no window.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libsm6 libxfixes3 libxi6 libxkbcommon0 libxrender1 libxxf86vm1
+      # The bpy module is published for Python 3.13 only.
+      - run: uv run --no-project --python 3.13 --with-editable '.[test]' pytest
+        working-directory: packages/uppercut-blender-run
+
   c:
     name: C
     runs-on: ubuntu-latest

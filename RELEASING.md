@@ -59,6 +59,20 @@ npm accepts a trusted publisher only for a package that already exists, and addi
 4. Run the gate with `--artifact dist/<name>-<version>.tar.gz`.
 5. Tag the commit `<name>@<version>`, push the tag, and optionally attach the tarball to a GitHub release.
 
+## GDScript packages
+
+1. Bump the version in the package's README, in the line under the title and in the install command.
+2. Run its tests as the README says, with the oldest and the newest Godot it names.
+3. Pack the addon from the committed tree, unpack it into `addons/` of an empty project, and check that an import leaves every file as it was:
+
+   ```bash
+   mkdir -p dist
+   git -c core.autocrlf=false archive --format=tar.gz --prefix=<addon>/ -o dist/<name>-<version>.tar.gz HEAD:packages/<name>/<addon>
+   ```
+
+4. Run the gate with `--artifact dist/<name>-<version>.tar.gz`.
+5. Tag the commit `<name>@<version>` and push the tag.
+
 ## PowerShell modules
 
 1. Bump `ModuleVersion` in the module's `.psd1`.
