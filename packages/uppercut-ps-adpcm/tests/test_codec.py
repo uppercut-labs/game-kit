@@ -26,11 +26,6 @@ from uppercut_ps_adpcm import (
 needs_posix: pytest.MarkDecorator = pytest.mark.skipif(sys.platform == "win32", reason="the C encoder is for macOS and Linux")
 
 
-@pytest.fixture(autouse=True)
-def own_cache(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("PS_ADPCM_CACHE", str(tmp_path_factory.getbasetemp() / "cache"))
-
-
 def whistle(blocks: int, *, seed: int = 1, loud: float = 12000) -> list[int]:
     """An invented sound: two tones that go round exactly in the length asked for, and a little hiss."""
     source: random.Random = random.Random(seed)
