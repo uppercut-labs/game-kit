@@ -118,7 +118,7 @@ Against the program itself:
 BLENDER_RUN_TEST_BLENDER=/path/to/blender uv run --no-project --with pytest --with-editable . pytest -q
 ```
 
-With neither, the tests that need Blender skip themselves. Tested on macOS (Apple silicon) with Blender 5.3.0 and `bpy` 5.3.1, on the processor and through Metal. The choice between other graphics cards is tested against descriptions of such computers, not on one.
+With neither, the tests that need Blender skip themselves. Tested on macOS (Apple silicon) with Blender 5.3.0 and with `bpy` 5.2.6 and 5.3.1, on the processor and through Metal, and on Linux (x64) with `bpy` 5.3.1, on the processor. Not run on Windows. The choice between other graphics cards is tested against descriptions of such computers, not on one.
 
 ## License
 
