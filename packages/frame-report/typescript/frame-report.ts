@@ -1,4 +1,4 @@
-// frame-report 1.0.0: one meaning for frame statistics. The rule and the shared cases are in the package's README.
+// frame-report 1.0.1: one meaning for frame statistics. The rule and the shared cases are in the package's README.
 // Copy this file whole. It imports nothing, so it runs in a browser, a worker and Node.
 
 export type FrameReport = {

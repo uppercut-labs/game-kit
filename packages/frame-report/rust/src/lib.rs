@@ -1,4 +1,4 @@
-//! frame-report 1.0.0: one meaning for frame statistics. The rule and the shared cases are in the
+//! frame-report 1.0.1: one meaning for frame statistics. The rule and the shared cases are in the
 //! package's README. Use it as a crate, or copy this file whole. It needs only std.
 
 use std::cmp::Ordering;
