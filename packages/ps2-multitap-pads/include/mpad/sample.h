@@ -1,5 +1,5 @@
 /* ps2-multitap-pads: what one poll gives for one controller, the DualShock 2 button bits and their names. Part of
- * ps2-multitap-pads 1.1.0 (MIT).
+ * ps2-multitap-pads 1.2.0 (MIT).
  *
  * This header needs only <stdint.h>, so code that shares a PS2 game's input handling with another console's build (a
  * pause menu, a replay reader, a host test) can use the sample and the bits without the PS2SDK. mpad/mpad.h includes it.
@@ -38,6 +38,17 @@ enum {
     MPAD_UNREADABLE = 2 /* a pad is there but gave no sample this frame (still being found, switching mode): neutral */
 };
 
+/* What the pad sends in this sample. A DualShock 2 sends pressures only after it is asked to (mpad_use_pressure). */
+enum {
+    MPAD_MODE_NONE = 0, /* no sample: the status is not MPAD_FRESH */
+    MPAD_MODE_DIGITAL = 1, /* buttons only */
+    MPAD_MODE_ANALOG = 2, /* buttons and both sticks */
+    MPAD_MODE_PRESSURE = 3 /* and how hard twelve of the buttons are pressed */
+};
+
+#define MPAD_PRESSURE_COUNT 12
+#define MPAD_PRESSURE_FIRST_BIT 4 /* bits 4 (Up) to 15 (Square) have a pressure; Select, L3, R3 and Start have none */
+
 typedef struct MpadSample {
     uint16_t held;
     uint8_t lx; /* left and right sticks, 0..255, centre 128; centred unless the pad is analog */
@@ -45,6 +56,8 @@ typedef struct MpadSample {
     uint8_t rx;
     uint8_t ry;
     uint8_t status; /* MPAD_ABSENT, MPAD_FRESH or MPAD_UNREADABLE */
+    uint8_t mode; /* MPAD_MODE_* */
+    uint8_t pressure[MPAD_PRESSURE_COUNT]; /* 0..255 for the button of bit MPAD_PRESSURE_FIRST_BIT + n; 0 in any other mode */
 } MpadSample;
 
 /*

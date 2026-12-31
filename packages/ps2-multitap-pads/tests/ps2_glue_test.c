@@ -42,6 +42,7 @@ static struct padButtonStatus sdk_status[2][4];
 static unsigned char sdk_bytes[2][4];
 static int sdk_modes[2][4][3], sdk_mode_n[2][4], sdk_set_result = 1, sdk_set_calls, sdk_set_mode, sdk_set_lock;
 static int sdk_pad_open_result = 1;
+static int sdk_press_info[2][4], sdk_press_enters;
 
 int SifExecModuleBuffer(void *ptr, unsigned int size, unsigned int arg_len, const char *args, int *mod_res)
 {
@@ -106,6 +107,18 @@ int padSetMainMode(int port, int slot, int mode, int lock)
     return sdk_set_result;
 }
 
+int padInfoPressMode(int port, int slot)
+{
+    return sdk_press_info[port][slot];
+}
+int padEnterPressMode(int port, int slot)
+{
+    (void)port;
+    (void)slot;
+    sdk_press_enters++;
+    return 1;
+}
+
 void sceSifInitRpc(int mode)
 {
     (void)mode;
@@ -162,6 +175,8 @@ static void reset(void)
     sdk_set_result = 1;
     sdk_set_calls = 0;
     sdk_pad_open_result = 1;
+    memset(sdk_press_info, 0, sizeof(sdk_press_info));
+    sdk_press_enters = 0;
 }
 
 static MpadPs2Drivers drivers(void)
@@ -281,6 +296,38 @@ static void test_mapping(void)
           "mode request: %d call(s), mode %d lock %d", sdk_set_calls, sdk_set_mode, sdk_set_lock);
 }
 
+static void test_pressure(void)
+{
+    static const uint16_t order[MPAD_PRESSURE_COUNT] = { MPAD_RIGHT, MPAD_LEFT, MPAD_UP, MPAD_DOWN,
+                                                         MPAD_TRIANGLE, MPAD_CIRCLE, MPAD_CROSS, MPAD_SQUARE,
+                                                         MPAD_L1, MPAD_R1, MPAD_L2, MPAD_R2 }; /* the driver's */
+    MpadPs2Drivers d = drivers();
+    MpadSample s[MPAD_ENDPOINTS];
+    struct padButtonStatus *status = &sdk_status[0][2];
+    int i;
+
+    reset();
+    CHECK(mpad_ps2_start(&poller, &d, 0) == 8 && mpad_ps2_use_pressure(&poller), "start with pressure");
+    sdk_state[0][2] = PAD_STATE_STABLE;
+    sdk_press_info[0][2] = 1;
+    sdk_bytes[0][2] = 8;
+    status->mode = 0x73;
+    status->btns = 0xffff;
+    mpad_poll(&poller, s);
+    CHECK(s[2].mode == MPAD_MODE_ANALOG && sdk_press_enters == 1, "asked through padInfoPressMode and padEnterPressMode");
+    sdk_bytes[0][2] = 20;
+    status->mode = 0x79;
+    for (i = 0; i < MPAD_PRESSURE_COUNT; i++) {
+        (&status->right_p)[i] = (unsigned char)(100 + i); /* byte 8 of the driver's sample on */
+    }
+    mpad_poll(&poller, s);
+    CHECK(s[2].mode == MPAD_MODE_PRESSURE && sdk_press_enters == 1, "pressure mode");
+    for (i = 0; i < MPAD_PRESSURE_COUNT; i++) {
+        CHECK(mpad_pressure(&s[2], order[i]) == 100 + i, "button %04x has pressure %u", order[i],
+              mpad_pressure(&s[2], order[i]));
+    }
+}
+
 static void test_reset_iop(void)
 {
     static const int expected[] = { 6, 7, 7, 7, 8, 8, 6, 9 };
@@ -351,6 +398,7 @@ int main(void)
 {
     test_start();
     test_mapping();
+    test_pressure();
     test_reset_iop();
     test_program();
     printf("ps2_glue_test: %d checks, %d failures\n", checks, failures);

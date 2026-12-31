@@ -34,7 +34,7 @@ int main(void)
 {
     unsigned seen = 0, i;
     int in_order = 1, one_bit_each = 1;
-    Controller pad = { (uint16_t)(B_X | B_START), 128, 128, 128, 128, INPUT_FRESH };
+    Controller pad = { (uint16_t)(B_X | B_START), 128, 128, 128, 128, INPUT_FRESH, MPAD_MODE_ANALOG, { 0 } };
 
     CHECK(B_SELECT == 0x0001 && B_L3 == 0x0002 && B_R3 == 0x0004 && B_START == 0x0008, "select, sticks, start");
     CHECK(B_UP == 0x0010 && B_RIGHT == 0x0020 && B_DOWN == 0x0040 && B_LEFT == 0x0080, "the d-pad");
@@ -42,7 +42,7 @@ int main(void)
     CHECK(B_TRIANGLE == 0x1000 && B_CIRCLE == 0x2000 && B_X == 0x4000 && B_SQUARE == 0x8000, "the face buttons");
     CHECK(B_X == MPAD_X && MPAD_X == MPAD_CROSS, "X is the SDK's cross bit");
     CHECK(INPUT_ABSENT == MPAD_ABSENT && INPUT_FRESH == MPAD_FRESH && INPUT_UNREADABLE == MPAD_UNREADABLE, "statuses");
-    CHECK(sizeof(MpadSample) == 8u, "a sample is 8 bytes (%u)", (unsigned)sizeof(MpadSample));
+    CHECK(sizeof(MpadSample) == 20u, "a sample is 20 bytes (%u)", (unsigned)sizeof(MpadSample));
     CHECK(pad.status == INPUT_FRESH && (pad.held & B_X) && !(pad.held & B_CIRCLE), "a sample built from the names");
 
     CHECK(sizeof(names) / sizeof(names[0]) == MPAD_BUTTON_COUNT, "the list has %u entries",

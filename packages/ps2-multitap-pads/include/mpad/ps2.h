@@ -1,4 +1,4 @@
-/* The PS2SDK side of ps2-multitap-pads: libpad and libmtap behind the MpadOps table. Part of ps2-multitap-pads 1.1.0 (MIT).
+/* The PS2SDK side of ps2-multitap-pads: libpad and libmtap behind the MpadOps table. Part of ps2-multitap-pads 1.2.0 (MIT).
  *
  * Compile src/ps2.c only with the PS2SDK (the pad poller itself, src/mpad.c, builds anywhere). Link -lpadx -lmtap
  * (or -lpad -lmtap).
@@ -49,6 +49,10 @@ MpadOps mpad_ps2_ops(void);
 
 /* mpad_ps2_load_drivers, then mtapInit and padInit(0), then mpad_init with mpad_ps2_ops(). */
 int mpad_ps2_start(MpadPoller *poller, const MpadPs2Drivers *drivers, uint8_t search_grace);
+
+/* mpad_use_pressure with libpad's padInfoPressMode and padEnterPressMode, after any of the starts in this file. For the
+ * whole-program helpers below the poller is mpad_ps2_poller(). */
+uint8_t mpad_ps2_use_pressure(MpadPoller *poller);
 
 /*
  * Drivers from `bin2c` arrays named as bin2c names them (`bin2c sio2man.irx out.c sio2man_irx` gives `sio2man_irx` and

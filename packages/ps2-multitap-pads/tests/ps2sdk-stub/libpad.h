@@ -44,7 +44,18 @@ struct padButtonStatus {
     unsigned char rjoy_v;
     unsigned char ljoy_h;
     unsigned char ljoy_v;
-    unsigned char pressure[12];
+    unsigned char right_p;
+    unsigned char left_p;
+    unsigned char up_p;
+    unsigned char down_p;
+    unsigned char triangle_p;
+    unsigned char circle_p;
+    unsigned char cross_p;
+    unsigned char square_p;
+    unsigned char l1_p;
+    unsigned char r1_p;
+    unsigned char l2_p;
+    unsigned char r2_p;
     unsigned char unkn16[12];
 } __attribute__((packed));
 
@@ -54,5 +65,7 @@ extern unsigned char padRead(int port, int slot, struct padButtonStatus *data);
 extern int padGetState(int port, int slot);
 extern int padInfoMode(int port, int slot, int infoMode, int index);
 extern int padSetMainMode(int port, int slot, int mode, int lock);
+extern int padInfoPressMode(int port, int slot);
+extern int padEnterPressMode(int port, int slot);
 
 #endif
