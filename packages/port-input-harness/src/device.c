@@ -192,7 +192,16 @@ int pih_sensor(PihDevice *d, SDL_SensorType type, float x, float y, float z)
 
     for (i = 0; i < d->profile->nsensors; i++) {
         if (d->profile->sensors[i] == type) {
-            return SDL_SendJoystickVirtualSensorData(d->joy, type, SDL_GetTicksNS(), v, 3);
+            int sent = SDL_SendJoystickVirtualSensorData(d->joy, type, SDL_GetTicksNS(), v, 3);
+
+            /*
+             * Before 3.2.22 SDL keeps room for one waiting reading and writes the next one past it, so the reading is
+             * delivered at once.
+             */
+            if (SDL_GetVersion() < SDL_VERSIONNUM(3, 2, 22)) {
+                SDL_UpdateJoysticks();
+            }
+            return sent;
         }
     }
     return 0;

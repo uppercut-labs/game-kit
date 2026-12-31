@@ -214,6 +214,7 @@ Tested at 2.0.0:
 | --- | --- | --- |
 | macOS 27.2.1, Apple silicon | Apple clang 21.0.0, CMake 4.5.1, Ninja, SDL3 3.4.20, `tools/check-c.sh` | pass, with the fake core |
 | Windows 11 x64 | MSYS2 UCRT64 clang, CMake, Ninja, SDL3, `tools\check-c.ps1` | pass, with the fake core |
+| Linux x64 (Debian 13) | gcc 14.2 and clang 19.1, CMake, Ninja, SDL3 3.2.10, `tools/check-c.sh`; gcc again under AddressSanitizer and UBSan | pass, with the fake core |
 
 Tested at 1.2.1:
 

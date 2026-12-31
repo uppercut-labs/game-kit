@@ -139,6 +139,7 @@ Tested at 2.0.0:
 | --- | --- | --- | --- |
 | macOS 27.2.1, Apple silicon | Apple clang 21.0.0, `tools/check-c.sh` | 3.4.20 | pass |
 | Windows 11 x64 | MSYS2 UCRT64 clang, `tools\check-c.ps1` | 3.4 | pass |
+| Linux x64 (Debian 13) | gcc 14.2 and clang 19.1, `tools/check-c.sh`; gcc again under AddressSanitizer and UBSan; the self-test under Valgrind | 3.2.10 | pass |
 
 Tested at 1.0.0:
 

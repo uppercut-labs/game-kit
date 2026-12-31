@@ -629,7 +629,7 @@ int lgp_run(const LgpConfig *config, LgpResult *result)
     struct retro_system_info info;
     struct retro_game_info game;
     uint8_t *content = NULL;
-    unsigned frame, port, prev_tick = 0;
+    unsigned frame, prev_tick = 0;
     int code = LGP_OK, stopped = 0, have_prev_tick = 0;
     unsigned ports;
 

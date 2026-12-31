@@ -304,6 +304,7 @@ Tested at 1.2.0:
 | --- | --- | --- |
 | macOS 27.2.1, Apple silicon | Apple clang 21.0.0, CMake 4.5.1, Ninja, `tools/check-c.sh`; again under AddressSanitizer and UBSan | pass |
 | Windows 11 x64 | MSYS2 UCRT64 clang, CMake, Ninja, `tools\check-c.ps1` | pass |
+| Linux x64 (Debian 13) | gcc 14.2 and clang 19.1, CMake, Ninja, `tools/check-c.sh`; gcc again under AddressSanitizer and UBSan | pass |
 | PS2SDK: `ghcr.io/ps2dev/ps2dev:latest` | mips64r5900el-ps2-elf-gcc 15.2.0; the four source files, and `mpad/padr.h` with pad-replay 2.0.0, with `-std=c99 -Wall -Wextra -Werror` against the real SDK headers | compiles |
 
 Pressure mode has been tested against a fake pad driver and fake SDK functions, not with a DualShock 2.
