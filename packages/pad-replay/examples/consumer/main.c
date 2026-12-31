@@ -40,6 +40,8 @@ int main(int argc, char **argv)
         if (frame >= 100 && frame < 140) {
             pads[0].buttons = BTN_JUMP;
             pads[0].lx = 255;
+            pads[0].rx = 0; /* the right stick held left */
+            pads[0].rt = 200;
         }
         padr_trace_sample(trace, frame, pads, 4);
     }
@@ -58,7 +60,7 @@ int main(int argc, char **argv)
     padr_sample(script, 31, pads, 4);
     ok = pads[0].buttons == BTN_START && pads[1].connected == PADR_ABSENT;
     padr_sample(script, 120, pads, 4);
-    ok = ok && pads[0].buttons == BTN_JUMP && pads[0].lx == 255;
+    ok = ok && pads[0].buttons == BTN_JUMP && pads[0].lx == 255 && pads[0].rx == 0 && pads[0].rt == 200;
     padr_sample(script, 599, pads, 4);
     ok = ok && pads[0].buttons == 0 && pads[0].connected == PADR_FRESH;
     printf("replayed %u events, last frame %u: %s\n", padr_event_count(script), padr_last_frame(script),

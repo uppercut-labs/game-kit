@@ -1,5 +1,5 @@
 /* padr_test: the reader, the player, the line writer, the button names and the recorder, with made-up files in a
- * scratch folder. No display, no hardware, no game data.
+ * scratch folder. No display, no hardware, no game data. padr_coverage_test.c carries every control through all of them.
  *
  *   padr_test <scratch dir>
  */
@@ -48,16 +48,15 @@ static void write_text(const char *name, const char *text)
 
 static int same(PadrSample a, PadrSample b)
 {
-    return a.buttons == b.buttons && a.lx == b.lx && a.ly == b.ly && a.connected == b.connected;
+    return padr_same(&a, &b);
 }
 
 static PadrSample mk(unsigned buttons, unsigned lx, unsigned ly, unsigned connected)
 {
-    PadrSample s;
-    s.buttons = (uint16_t)buttons;
+    PadrSample s = padr_neutral((uint8_t)connected);
+    s.buttons = buttons;
     s.lx = (uint8_t)lx;
     s.ly = (uint8_t)ly;
-    s.connected = (uint8_t)connected;
     return s;
 }
 
@@ -123,7 +122,191 @@ static void test_playback(void)
     padr_sample(NULL, 5, out, 8);
     CHECK(same(out[0], neutral) && same(out[7], neutral), "a NULL script gives absent pads");
     CHECK(padr_slots(NULL) == 0 && padr_event_count(NULL) == 0 && padr_last_frame(NULL) == 0, "NULL queries");
+    padr_boot_sample(NULL, 5, out, 8);
+    CHECK(same(out[0], neutral) && padr_boot_count(NULL) == 0 && !padr_uses(NULL, padr_control("mouse")), "NULL boot");
     padr_free(NULL);
+}
+
+static PadrScript *load(const char *text, PadrError *err)
+{
+    return padr_load_text(text, strlen(text), NULL, err);
+}
+
+static void test_ten_fields_and_tokens(void)
+{
+    PadrError err;
+    PadrSample out[8], want = PADR_SAMPLE_INIT;
+    PadrScript *s = load("# a wheel, a gun and what a cabinet has\n"
+                         "event match-start\n"
+                         "2 1 0x00000810 1 2 3 4 5 6 1 kind=wheel read=unreadable press=00000000Ff000000000000ff00000000 "
+                         "axes=32768,0,65535 motion=-32768,32767,0,0,0,-1 aim=0,65535 mouse=-5,6,-1 touch=1,2;3,4 "
+                         "keys=04,e0 switch=5\r\n"
+                         "3 1 00000000 128 128 128 128 0 0 1 kind=pad read=ok aim=off\n"
+                         "4 1 ffffffff 1 1 1 1 1 1 0\n",
+                         &err);
+    CHECK(s != NULL, "every token in one line (%s, line %u)", padr_status_text(err.status), err.line);
+    if (!s) {
+        return;
+    }
+    want.buttons = 0x810;
+    want.lx = 1, want.ly = 2, want.rx = 3, want.ry = 4, want.lt = 5, want.rt = 6;
+    want.kind = PADR_KIND_WHEEL;
+    want.connected = PADR_UNREADABLE;
+    want.press[4] = 255;
+    want.press[11] = 255;
+    want.axis_count = 3;
+    want.axes[PADR_AXIS_WHEEL] = 32768;
+    want.axes[PADR_AXIS_GAS] = 65535;
+    want.motion[0] = -32768, want.motion[1] = 32767, want.motion[5] = -1;
+    want.aim_on = 1;
+    want.aim_y = 65535;
+    want.mouse[0] = -5, want.mouse[1] = 6, want.mouse[2] = -1;
+    want.touch_count = 2;
+    want.touch_x[0] = 1, want.touch_y[0] = 2, want.touch_x[1] = 3, want.touch_y[1] = 4;
+    want.keys[0] = 0xe0, want.keys[5] = 0x04; /* any order, with holes */
+    want.switches = PADR_SWITCH_COIN | PADR_SWITCH_TEST;
+    padr_sample(s, 2, out, 8);
+    CHECK(same(out[1], want), "and every one arrives");
+    CHECK(out[1].keys[0] == 0x04 && out[1].keys[1] == 0xe0 && out[1].keys[2] == 0, "the reader gives keys rising");
+    CHECK(padr_axis(&out[1], PADR_AXIS_GAS, 0) == 65535 && padr_axis(&out[1], PADR_AXIS_CLUTCH, 7) == 7,
+          "a channel the device lacks reads as the caller's rest");
+    CHECK(padr_uses(s, padr_control("mouse")) && padr_uses(s, padr_control("connected")) &&
+              padr_buttons_used(s) == 0x810 && padr_control("nothing") == NULL,
+          "what a script uses; an absent pad uses nothing");
+    padr_sample(s, 3, out, 8);
+    CHECK(same(out[1], mk(0, 128, 128, 1)), "groups spelled out at rest are at rest");
+    padr_sample(s, 4, out, 8);
+    CHECK(same(out[1], padr_neutral(PADR_ABSENT)), "a ten-field disconnect is at rest whatever its fields say");
+    padr_free(s);
+}
+
+static void test_mouse_counts_once(void)
+{
+    PadrError err;
+    PadrSample out[1];
+    PadrScript *s = load("5 0 00000010 128 128 128 128 0 0 1 motion=1,2,3,4,5,6 mouse=7,-8,9\n", &err);
+    CHECK(s != NULL, "loads");
+    if (!s) {
+        return;
+    }
+    padr_sample(s, 5, out, 1);
+    CHECK(out[0].mouse[0] == 7 && out[0].mouse[1] == -8 && out[0].mouse[2] == 9, "movement at its own frame");
+    padr_sample(s, 5, out, 1);
+    CHECK(out[0].mouse[0] == 7, "asking for the frame again gives the same answer");
+    padr_sample(s, 6, out, 1);
+    CHECK(out[0].mouse[0] == 0 && out[0].mouse[1] == 0 && out[0].mouse[2] == 0, "and none at the next");
+    CHECK(out[0].buttons == 0x10 && out[0].motion[5] == 6, "the button and the motion stay");
+    padr_free(s);
+}
+
+static void test_boot_lines(void)
+{
+    PadrError err;
+    PadrSample out[2];
+    PadrScript *s = load("0 0 00000001 128 128 128 128 0 0 1\n"
+                         "boot 0 0 00000000 128 128 128 128 0 0 1\n"
+                         "9 0 00000002 128 128 128 128 0 0 1\n"
+                         "boot 3 0 00004000 128 128 128 128 0 0 1 mouse=1,0,0\n",
+                         &err);
+    CHECK(s != NULL, "boot lines have an order of their own (%s)", padr_status_text(err.status));
+    if (!s) {
+        return;
+    }
+    CHECK(padr_event_count(s) == 2 && padr_boot_count(s) == 2 && padr_last_frame(s) == 9 && padr_last_poll(s) == 3,
+          "counted apart");
+    padr_boot_sample(s, 2, out, 2);
+    CHECK(out[0].connected == PADR_FRESH && out[0].buttons == 0 && out[1].connected == PADR_ABSENT, "poll 2");
+    padr_sample(s, 9, out, 2);
+    CHECK(out[0].buttons == 2, "the frames do not see the boot's pad");
+    padr_boot_sample(s, 3, out, 2);
+    CHECK(out[0].buttons == 0x4000 && out[0].mouse[0] == 1, "poll 3");
+    padr_boot_sample(s, 40, out, 2);
+    CHECK(out[0].buttons == 0x4000 && out[0].mouse[0] == 0, "the last boot state stays");
+    padr_rewind(s);
+    padr_boot_sample(s, 0, out, 2);
+    CHECK(out[0].buttons == 0, "rewind starts the polls again");
+    padr_free(s);
+
+    s = load("0 0 0008 128 128 1\n", &err);
+    padr_boot_sample(s, 0, out, 2);
+    CHECK(s && out[0].connected == PADR_ABSENT, "no boot lines: absent pads, not the first frame's");
+    padr_free(s);
+    s = load("boot 4 0 0008 1 2 1\n", &err);
+    padr_boot_sample(s, 4, out, 2);
+    CHECK(s && padr_event_count(s) == 0 && out[0].buttons == 8 && out[0].lx == 1, "only a six-field boot line");
+    padr_free(s);
+}
+
+#define REST "128 128 128 128 0 0 1"
+
+static void test_ten_field_rejections(void)
+{
+    static const struct {
+        const char *line;
+        PadrStatus status;
+        unsigned at;
+    } bad[] = {
+        {"0 0 0 " REST " colour=3\n", PADR_ERR_TOKEN, 1},
+        {"0 0 0 " REST " switch=1 switch=1\n", PADR_ERR_TOKEN, 1},
+        {"0 0 0 " REST " switch=1 kind=pad\n", PADR_ERR_TOKEN, 1},
+        {"0 0 0 " REST " Kind=pad\n", PADR_ERR_TOKEN, 1},
+        {"0 0 0 " REST " kinds=pad\n", PADR_ERR_TOKEN, 1},
+        {"0 0 0 " REST " =1\n", PADR_ERR_TOKEN, 1},
+        {"0 0 0 128 128 128 128 0 0 0 kind=pad\n", PADR_ERR_TOKEN, 1},
+        {"0 0 0 128 128 1 kind=pad\n", PADR_ERR_TOKEN, 1},
+        {"0 0 0 " REST " # note\n", PADR_ERR_TRAILING, 1},
+        {"0 0 0 " REST " kind=pad note\n", PADR_ERR_TRAILING, 1},
+        {"0 0 0 " REST " 1\n", PADR_ERR_TRAILING, 1},
+        {"0 0 0 128 128 128 128 0 0\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 128 128 128 128 0 256 1\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 128 128 128 128 0 0 2\n", PADR_ERR_FIELD, 1},
+        {"0 0 123456789 " REST "\n", PADR_ERR_FIELD, 1},
+        {"00000000000 0 0 " REST "\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " kind=\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " kind=joystick\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " read=absent\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " press=00\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " press=0000000000000000000000000000000g\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " press=000000000000000000000000000000000\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " axes=\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " axes=1,,2\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " axes=1,\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " axes=65536\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " axes=-1\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " axes=1,2,3,4,5,6,7,8,9\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " motion=1,2,3,4,5\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " motion=1,2,3,4,5,32768\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " motion=1,2,3,4,5,-32769\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " motion=1,2,3,4,5,+6\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " aim=1\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " aim=on\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " aim=1,2,3\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " mouse=1,2\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " mouse=1,2,--3\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " touch=1,2;\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " touch=1,2;3\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " touch=1,2;3,4;5,6\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " keys=00\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " keys=4\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " keys=05,04\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " keys=04,04\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " keys=01,02,03,04,05,06,07,08,09,0a,0b,0c,0d,0e,0f\n", PADR_ERR_FIELD, 1},
+        {"0 0 0 " REST " switch=10\n", PADR_ERR_FIELD, 1},
+        {"boot 0 0 " REST "\n", PADR_ERR_FIELD, 1},
+        {"boot 1 0 0 " REST "\nboot 0 0 0 " REST "\n", PADR_ERR_ORDER, 2},
+        {"0 0 0 " REST "\n1 0 0 128 128 1\n", PADR_ERR_MIXED, 2},
+        {"0 0 0 128 128 1\nboot 1 0 0 " REST "\n", PADR_ERR_MIXED, 2},
+        {"event only\n", PADR_ERR_EMPTY, 0},
+    };
+    unsigned i;
+    PadrError err;
+
+    for (i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i) {
+        PadrScript *s = load(bad[i].line, &err);
+        CHECK(!s && err.status == bad[i].status && err.line == bad[i].at, "%s gives %s at line %u, wanted %s", bad[i].line,
+              padr_status_text(err.status), err.line, padr_status_text(bad[i].status));
+        padr_free(s);
+    }
 }
 
 static void test_rejections(void)
@@ -136,8 +319,8 @@ static void test_rejections(void)
         {"zero events", "# nothing to apply\n\n", PADR_ERR_EMPTY},
         {"missing field", "0 0 0000 128 128\n", PADR_ERR_FIELD},
         {"out of order", "1 0 0008 128 128 1\n0 7 4000 128 128 1\n", PADR_ERR_ORDER},
-        {"unknown trailing token", "0 0 0000 128 128 1 extra\n", PADR_ERR_TRAILING},
-        {"trailing comment", "0 0 0000 128 128 1 # note\n", PADR_ERR_TRAILING},
+        {"unknown trailing token", "0 0 0000 128 128 1 extra\n", PADR_ERR_FIELD},
+        {"trailing comment", "0 0 0000 128 128 1 # note\n", PADR_ERR_FIELD},
         {"slot out of range", "0 8 0000 128 128 1\n", PADR_ERR_FIELD},
         {"button mask out of range", "0 0 10000 128 128 1\n", PADR_ERR_FIELD},
         {"axis out of range", "0 0 0000 256 128 1\n", PADR_ERR_FIELD},
@@ -178,29 +361,33 @@ static void test_rejections(void)
         padr_free(s);
     }
 
-    /* line length: 255 bytes is fine, 256 is not (file and text) */
+    /* line length: 511 bytes is fine, 512 is not (file and text), and the line break counts in neither spelling */
     {
-        char line[400];
+        char line[600];
         PadrScript *s;
         memset(line, ' ', sizeof(line));
         memcpy(line, "0 0 0000 128 128 1", 18);
-        line[255] = '\n';
-        line[256] = '\0';
+        line[511] = '\r';
+        line[512] = '\n';
+        line[513] = '\0';
         write_text("long.input", line);
         s = padr_load_file(path_of("long.input"), NULL, &err);
-        CHECK(s != NULL, "a 255 byte line loads (%s)", padr_status_text(err.status));
+        CHECK(s != NULL, "a 511 byte line loads (%s)", padr_status_text(err.status));
         padr_free(s);
-        s = padr_load_text(line, 256, NULL, &err);
-        CHECK(s != NULL, "a 255 byte line loads from text");
+        s = padr_load_text(line, 513, NULL, &err);
+        CHECK(s != NULL, "a 511 byte line loads from text");
         padr_free(s);
-        line[255] = ' ';
-        line[256] = '\n';
-        line[257] = '\0';
+        s = padr_load_text(line, 511, NULL, &err);
+        CHECK(s != NULL, "and with no line break at all");
+        padr_free(s);
+        line[511] = ' ';
         write_text("long.input", line);
         CHECK(padr_load_file(path_of("long.input"), NULL, &err) == NULL && err.status == PADR_ERR_LINE_LONG,
-              "a 256 byte line is rejected");
-        CHECK(padr_load_text(line, 257, NULL, &err) == NULL && err.status == PADR_ERR_LINE_LONG,
-              "a 256 byte line is rejected from text");
+              "a 512 byte line is rejected");
+        CHECK(padr_load_text(line, 513, NULL, &err) == NULL && err.status == PADR_ERR_LINE_LONG,
+              "a 512 byte line is rejected from text");
+        CHECK(padr_load_text(line, 512, NULL, &err) == NULL && err.status == PADR_ERR_LINE_LONG && err.line == 1,
+              "and with no line break");
     }
 
     CHECK(padr_load_file(path_of("missing.input"), NULL, &err) == NULL && err.status == PADR_ERR_OPEN, "missing file");
@@ -292,20 +479,38 @@ static void test_event_cap_and_slots(void)
 
 static void test_format_and_buttons(void)
 {
-    char buf[64];
+    char buf[256];
     size_t n;
-    uint16_t mask = 0xffff;
+    PadrSample pad;
+    uint32_t mask = 0xffff;
     static const PadrButton table[] = {{"Select", 0x0001}, {"Start", 0x0008}, {"Left", 0x0080}, {"Cross", 0x4000},
                                        {"Square", 0x8000}};
     const size_t count = sizeof(table) / sizeof(table[0]);
 
-    n = padr_format_event(buf, sizeof(buf), 12, 3, &(PadrSample){0x4080, 33, 201, PADR_FRESH});
-    CHECK(n == strlen("12 3 4080 33 201 1\n") && strcmp(buf, "12 3 4080 33 201 1\n") == 0, "a fresh sample: %s", buf);
-    n = padr_format_event(buf, sizeof(buf), 7, 0, &(PadrSample){0x00ff, 1, 2, PADR_ABSENT});
-    CHECK(strcmp(buf, "7 0 0000 128 128 0\n") == 0, "an absent sample is written at rest: %s", buf);
+    pad = mk(0x4080, 33, 201, PADR_FRESH);
+    pad.rx = 7;
+    pad.rt = 255;
+    n = padr_format_event(buf, sizeof(buf), 12, 3, &pad);
+    CHECK(n == strlen(buf) && strcmp(buf, "12 3 00004080 33 201 7 128 0 255 1\n") == 0, "a fresh sample: %s", buf);
+    pad = mk(0x00ff, 1, 2, PADR_ABSENT);
+    padr_format_event(buf, sizeof(buf), 7, 0, &pad);
+    CHECK(strcmp(buf, "7 0 00000000 128 128 128 128 0 0 0\n") == 0, "an absent sample is written at rest: %s", buf);
     n = padr_format_event(buf, sizeof(buf), 7, 0, NULL);
-    CHECK(n > 0 && strcmp(buf, "7 0 0000 128 128 0\n") == 0, "NULL is an absent pad");
+    CHECK(n > 0 && strcmp(buf, "7 0 00000000 128 128 128 128 0 0 0\n") == 0, "NULL is an absent pad");
     CHECK(padr_format_event(buf, 8, 1, 1, NULL) == 0, "a buffer too small gives 0");
+    pad = mk(0x810, 128, 128, PADR_FRESH);
+    pad.press[4] = pad.press[11] = 255;
+    pad.keys[3] = 0xe1, pad.keys[7] = 0x1a, pad.keys[9] = 0x1a;
+    pad.axis_count = 2;
+    pad.axes[0] = 32768;
+    n = padr_format_boot(buf, sizeof(buf), 3, 0, &pad);
+    CHECK(strcmp(buf, "boot 3 0 00000810 128 128 128 128 0 0 1 press=00000000ff000000000000ff00000000 axes=32768,0 "
+                      "keys=1a,e1\n") == 0 && n == strlen(buf),
+          "a boot line with tokens: %s", buf);
+    pad.kind = PADR_KIND_COUNT;
+    CHECK(padr_format_event(buf, sizeof(buf), 0, 0, &pad) == 0, "a kind that is none is not written");
+    memset(&pad, 0, sizeof(pad));
+    CHECK(same(pad, padr_neutral(PADR_ABSENT)), "all zeroes is an absent pad");
 
     CHECK(padr_buttons_parse(table, count, "Left+Cross", &mask) && mask == 0x4080, "Left+Cross");
     CHECK(padr_buttons_parse(table, count, "  circle-less ", &mask) == 0, "an unknown name");
@@ -323,6 +528,19 @@ static void test_format_and_buttons(void)
     padr_buttons_format(table, count, 0x0108, buf, sizeof(buf));
     CHECK(strcmp(buf, "Start+0x100") == 0, "unnamed bits in hex: %s", buf);
     CHECK(padr_buttons_format(table, count, 0x4080, buf, 5) == 0, "format into a buffer too small");
+
+    /* the default names: 26 of 32 bits, each its own, and the rest as hex */
+    CHECK(padr_buttons_parse(padr_default_buttons, PADR_DEFAULT_BUTTON_COUNT, "South+RightTrigger+touchclick", &mask) &&
+              mask == ((1u << 4) | (1u << 11) | (1u << 25)),
+          "default names");
+    n = padr_buttons_format(padr_default_buttons, PADR_DEFAULT_BUTTON_COUNT, 0xffffffffu, buf, sizeof(buf));
+    CHECK(n && padr_buttons_parse(padr_default_buttons, PADR_DEFAULT_BUTTON_COUNT, buf, &mask) && mask == 0xffffffffu &&
+              strstr(buf, "+0xfc000000") != NULL,
+          "all 32 bits there and back: %s", buf);
+    CHECK(!padr_buttons_parse(table, count, "0x100000000", &mask), "33 bits");
+    for (n = 0; n < PADR_DEFAULT_BUTTON_COUNT; ++n) {
+        CHECK(padr_default_buttons[n].mask == 1u << n, "%s is bit %u", padr_default_buttons[n].name, (unsigned)n);
+    }
 }
 
 /* ---- the recorder ---------------------------------------------------------------------------------------------- */
@@ -361,12 +579,18 @@ static void test_trace_round_trip(void)
     CHECK(padr_trace_sample(t, 0, in, 2), "frame 0");
     in[0].connected = PADR_UNREADABLE;
     CHECK(padr_trace_sample(t, 1, in, 2), "an unreadable pad is not an error");
+    CHECK(padr_trace_boot(t, 0, in, 2), "a boot poll beside the frames");
     in[0] = mk(0x4000, 33, 201, PADR_FRESH);
     CHECK(padr_trace_sample(t, 2, in, 2), "frame 2");
     CHECK(padr_trace_sample(t, 60, in, 2), "frame 60, nothing changed");
-    CHECK(padr_trace_records(t) == 3, "three lines: two first sightings and one change, got %u", padr_trace_records(t));
+    in[0].mouse[0] = 5;
+    CHECK(padr_trace_sample(t, 61, in, 2) && padr_trace_sample(t, 62, in, 2), "the same movement twice");
+    in[0].mouse[0] = 0;
+    CHECK(padr_trace_sample(t, 63, in, 2), "and then none");
+    CHECK(padr_trace_records(t) == 8, "two first sightings, unreadable, fresh, two movements and two boot lines, got %u",
+          padr_trace_records(t));
     CHECK(padr_trace_close(t), "close");
-    CHECK(count_lines("rt.input") == 3, "no line is written for a pad left alone (frame 60) or an unreadable one");
+    CHECK(count_lines("rt.input") == 8, "no line is written for a pad left alone (60) or a mouse that stopped (63)");
 
     {
         PadrTrace *again;
@@ -382,11 +606,17 @@ static void test_trace_round_trip(void)
         padr_sample(s, 0, out, 8);
         CHECK(same(out[0], mk(0x0008, 128, 128, 1)), "frame 0 replays");
         padr_sample(s, 1, out, 8);
-        CHECK(out[0].buttons == 0x0008, "the unreadable frame kept the state");
+        CHECK(same(out[0], mk(0x0008, 128, 128, PADR_UNREADABLE)), "the unreadable frame replays as one");
+        padr_boot_sample(s, 0, out, 8);
+        CHECK(same(out[0], mk(0x0008, 128, 128, PADR_UNREADABLE)), "and so does the boot poll");
         padr_sample(s, 2, out, 8);
         CHECK(same(out[0], mk(0x4000, 33, 201, 1)), "frame 2 replays");
         padr_sample(s, 60, out, 8);
         CHECK(same(out[0], mk(0x4000, 33, 201, 1)) && out[1].connected == PADR_ABSENT, "frame 60 replays");
+        padr_sample(s, 62, out, 8);
+        CHECK(out[0].mouse[0] == 5, "the second movement replays");
+        padr_sample(s, 63, out, 8);
+        CHECK(out[0].mouse[0] == 0 && out[0].buttons == 0x4000, "and ends");
         for (slot = 2; slot < 8; ++slot) {
             CHECK(out[slot].connected == PADR_ABSENT, "slot %u was never sampled", slot);
         }
@@ -417,6 +647,14 @@ static void test_trace_empty_and_errors(void)
     memset(in, 0, sizeof(in));
     CHECK(t && !padr_trace_sample(t, 0, in, 3) && errno == EINVAL, "more samples than slots");
     CHECK(!padr_trace_sample(t, 1, in, 1), "a failed trace stays failed");
+    CHECK(!padr_trace_close(t), "and close says so");
+
+    remove(path_of("over.input"));
+    t = padr_trace_open(path_of("over.input"), 1, NULL);
+    in[0] = padr_neutral(PADR_FRESH);
+    in[0].touch_count = PADR_TOUCH_MAX + 1;
+    errno = 0;
+    CHECK(t && !padr_trace_sample(t, 0, in, 1) && errno == EINVAL, "a sample out of range is refused, not cut down");
     CHECK(!padr_trace_close(t), "and close says so");
 
     errno = 0;
@@ -515,7 +753,11 @@ int main(int argc, char **argv)
 {
     snprintf(scratch, sizeof(scratch), "%s", argc > 1 ? argv[1] : ".");
     test_playback();
+    test_ten_fields_and_tokens();
+    test_mouse_counts_once();
+    test_boot_lines();
     test_rejections();
+    test_ten_field_rejections();
     test_event_cap_and_slots();
     test_format_and_buttons();
     test_trace_round_trip();

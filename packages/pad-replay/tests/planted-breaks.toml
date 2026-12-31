@@ -1,0 +1,83 @@
+# Proof that the coverage tests fail when a control goes missing, for uppercut-planted-breaks (py-kit):
+#
+#   planted-breaks run packages/pad-replay/tests/planted-breaks.toml --jobs 4
+#
+# Each break is made in a scratch copy. The check is the Python package's tests, which build this package and pass files to
+# it and back; two breaks run this package's own tests instead. Needs uv, a C compiler, CMake and Ninja.
+root = "../../.."
+check = ["uv", "run", "--no-project", "--python", "3.12", "--with", "pytest==8.4.2", "python", "-m", "pytest", "-q", "--import-mode=importlib", "packages/uppercut-pad-replay-tools/tests"]
+env = { PYTHONPATH = "packages/uppercut-pad-replay-tools/src" }
+
+[[break]]
+name = "the C writer leaves out the right stick"
+check = ["sh", "packages/pad-replay/build-and-test.sh", "build/planted"]
+expect = 'right_x\[0\]=0 played as 128'
+[[break.edit]]
+file = "packages/pad-replay/src/line.c"
+old = "(unsigned)s.rx, (unsigned)s.ry"
+new = "128u, 128u"
+
+[[break]]
+name = "the C player forgets to end a mouse movement"
+check = ["sh", "packages/pad-replay/build-and-test.sh", "build/planted"]
+expect = "and none at the next"
+[[break.edit]]
+file = "packages/pad-replay/src/padr.c"
+old = "i < slots && t->moved[i] != frame"
+new = "0"
+
+[[break]]
+name = "PadrSample has a control with no row"
+expect = "has no row in PADR_FOR_EACH_CONTROL"
+[[break.edit]]
+file = "packages/pad-replay/include/padr/padr.h"
+old = "} PadrSample;"
+new = "    uint8_t battery;\n} PadrSample;"
+
+[[break]]
+name = "the C reader leaves out the pressure"
+expect = "FAILED .*test_every_edge_value_goes_there_and_back"
+[[break.edit]]
+file = "packages/pad-replay/src/line.c"
+old = "s->press[i] = (uint8_t)v;"
+new = ""
+
+[[break]]
+name = "the C recorder passes over an unreadable pad"
+expect = "FAILED .*test_every_edge_value_goes_there_and_back"
+[[break.edit]]
+file = "packages/pad-replay/src/padtrace.c"
+old = "if (w->seen[i] && padr_same"
+new = "if (samples[i].connected == PADR_UNREADABLE || w->seen[i] && padr_same"
+
+[[break]]
+name = "the Python writer leaves out the motion"
+expect = 'FAILED .*test_every_edge_value_is_carried\[motion\]'
+[[break.edit]]
+file = "packages/uppercut-pad-replay-tools/src/uppercut_pad_replay_tools/_event.py"
+old = "if any(self.motion):"
+new = "if False:"
+
+[[break]]
+name = "Event has a control with no row"
+expect = "FAILED .*test_every_field_of_an_event_has_a_row"
+[[break.edit]]
+file = "packages/uppercut-pad-replay-tools/src/uppercut_pad_replay_tools/_event.py"
+old = "    boot: bool = False"
+new = "    battery: int = 0\n    boot: bool = False"
+
+[[break]]
+name = "the Python table has another highest value than the C one"
+expect = "FAILED .*test_both_packages_have_the_same_table"
+[[break.edit]]
+file = "packages/uppercut-pad-replay-tools/src/uppercut_pad_replay_tools/_controls.py"
+old = 'Control("switches", "switches", "switch", 1, 0, 0, 15)'
+new = 'Control("switches", "switches", "switch", 1, 0, 0, 7)'
+
+[[break]]
+name = "the DTM export drops a control without a word"
+expect = "FAILED .*test_every_control_is_carried_or_named"
+[[break.edit]]
+file = "packages/uppercut-pad-replay-tools/src/uppercut_pad_replay_tools/_dtm.py"
+old = 'elif control.name not in _CARRIED and'
+new = 'elif control.name not in _CARRIED and control.name != "aim_on" and'

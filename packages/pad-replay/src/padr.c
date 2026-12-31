@@ -1,35 +1,32 @@
-/* pad-replay: the reader, the player, the line writer and the button names. The recorder is in padtrace.c. */
+/* pad-replay: the reader, the player and the button names. One line is read and written in line.c, the coverage table is
+ * in controls.c, the recorder in padtrace.c. */
 #include "padr/padr.h"
 
 #include <ctype.h>
-#include <errno.h>
-#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "line.h"
+
 typedef struct Event {
-    unsigned frame;
-    uint16_t buttons;
-    uint8_t slot, lx, ly, connected;
+    unsigned frame; /* the poll, for a boot line */
+    uint8_t slot;
+    PadrSample sample;
 } Event;
 
-struct PadrScript {
+/* A row of events in rising order and how far it was played: one for the frames, one for the boot polls. */
+typedef struct Track {
     Event *events;
-    unsigned count;
-    unsigned slots;
+    unsigned count, capacity;
     unsigned position;
     PadrSample *state; /* one per slot */
-};
+    unsigned *moved;   /* the frame of the line each slot's state came from: its mouse movement counts there only */
+} Track;
 
-PadrSample padr_neutral(uint8_t connected)
-{
-    PadrSample s;
-    s.buttons = 0;
-    s.lx = PADR_NEUTRAL_AXIS;
-    s.ly = PADR_NEUTRAL_AXIS;
-    s.connected = connected;
-    return s;
-}
+struct PadrScript {
+    Track frames, boot;
+    unsigned slots;
+};
 
 const char *padr_status_text(PadrStatus status)
 {
@@ -40,12 +37,14 @@ const char *padr_status_text(PadrStatus status)
     case PADR_ERR_NUL: return "NUL byte in the input";
     case PADR_ERR_LINE_LONG: return "line too long";
     case PADR_ERR_FIELD: return "invalid field";
-    case PADR_ERR_TRAILING: return "extra text after the sixth field";
+    case PADR_ERR_TRAILING: return "extra text after the last field";
     case PADR_ERR_ORDER: return "frames out of order";
     case PADR_ERR_TOO_MANY: return "too many events";
     case PADR_ERR_EMPTY: return "no events";
     case PADR_ERR_MEMORY: return "out of memory";
     case PADR_ERR_ARGUMENT: return "bad argument";
+    case PADR_ERR_TOKEN: return "a name=value that does not belong there";
+    case PADR_ERR_MIXED: return "six-field and ten-field lines in one file";
     }
     return "unknown status";
 }
@@ -53,41 +52,12 @@ const char *padr_status_text(PadrStatus status)
 /* ---- parsing ------------------------------------------------------------------------------------------------- */
 
 typedef struct Parser {
-    Event *events;
-    unsigned count, capacity;
-    unsigned slots, max_events;
+    PadrScript *script;
+    unsigned max_events;
+    unsigned fields; /* 6 or 10 once an event was read: a file holds one kind */
     unsigned line_number;
     PadrError err;
 } Parser;
-
-static const char *skip_space(const char *text)
-{
-    while (isspace((unsigned char)*text)) {
-        ++text;
-    }
-    return text;
-}
-
-/* One field: plain digits (hex digits for base 16, which also takes a 0x prefix), no sign, nothing glued on, in range. */
-static int read_field(const char **cursor, int base, unsigned long maximum, unsigned long *value)
-{
-    const char *start = skip_space(*cursor);
-    unsigned char first = (unsigned char)*start;
-    char *end;
-    unsigned long field;
-
-    if (!(base == 16 ? isxdigit(first) : isdigit(first))) {
-        return 0;
-    }
-    errno = 0;
-    field = strtoul(start, &end, base);
-    if (errno == ERANGE || field > maximum || (*end && !isspace((unsigned char)*end))) {
-        return 0;
-    }
-    *cursor = end;
-    *value = field;
-    return 1;
-}
 
 static int fail(Parser *p, PadrStatus status)
 {
@@ -96,216 +66,192 @@ static int fail(Parser *p, PadrStatus status)
     return 0;
 }
 
-/* `line` is NUL-terminated and holds no line break. Returns 1 to go on, 0 on an error (recorded in p->err). */
-static int parse_line(Parser *p, const char *line)
+static int append(Track *t, unsigned max_events, const PadrLine *line)
 {
-    const char *cursor = skip_space(line);
-    unsigned long frame, slot, held, lx, ly, connected;
     Event *e;
-
-    if (!*cursor || *cursor == '#') {
-        return 1;
-    }
-    if (!read_field(&cursor, 10, UINT_MAX, &frame) || !read_field(&cursor, 10, p->slots - 1u, &slot) ||
-        !read_field(&cursor, 16, UINT16_MAX, &held) || !read_field(&cursor, 10, UINT8_MAX, &lx) ||
-        !read_field(&cursor, 10, UINT8_MAX, &ly) || !read_field(&cursor, 10, 1, &connected)) {
-        return fail(p, PADR_ERR_FIELD);
-    }
-    if (*skip_space(cursor)) {
-        return fail(p, PADR_ERR_TRAILING);
-    }
-    if (p->count && frame < p->events[p->count - 1].frame) {
-        return fail(p, PADR_ERR_ORDER);
-    }
-    if (p->count == p->max_events) {
-        return fail(p, PADR_ERR_TOO_MANY);
-    }
-    if (p->count == p->capacity) {
-        unsigned grown = p->capacity ? p->capacity * 2u : 64u;
+    if (t->count == t->capacity) {
+        unsigned grown = t->capacity ? t->capacity * 2u : 64u;
         Event *bigger;
-        if (grown > p->max_events || grown < p->capacity) {
-            grown = p->max_events;
+        if (grown > max_events || grown < t->capacity) {
+            grown = max_events;
         }
-        bigger = (Event *)realloc(p->events, (size_t)grown * sizeof(Event));
+        bigger = (Event *)realloc(t->events, (size_t)grown * sizeof(Event));
         if (!bigger) {
-            return fail(p, PADR_ERR_MEMORY);
+            return 0;
         }
-        p->events = bigger;
-        p->capacity = grown;
+        t->events = bigger;
+        t->capacity = grown;
     }
-    e = &p->events[p->count++];
-    e->frame = (unsigned)frame;
-    e->slot = (uint8_t)slot;
-    /* A pad that is not connected is at rest whatever else the line says. */
-    e->connected = (uint8_t)(connected ? PADR_FRESH : PADR_ABSENT);
-    e->buttons = connected ? (uint16_t)held : 0;
-    e->lx = connected ? (uint8_t)lx : PADR_NEUTRAL_AXIS;
-    e->ly = connected ? (uint8_t)ly : PADR_NEUTRAL_AXIS;
+    e = &t->events[t->count++];
+    e->frame = line->frame;
+    e->slot = line->slot;
+    e->sample = line->sample;
     return 1;
 }
 
-static void parser_init(Parser *p, const PadrOptions *opt)
+/* `line` is NUL-terminated and holds no line break. Returns 1 to go on, 0 on an error (recorded in p->err). */
+static int parse_line(Parser *p, char *line)
 {
-    memset(p, 0, sizeof(*p));
-    p->slots = opt && opt->slots ? opt->slots : PADR_DEFAULT_SLOTS;
-    p->max_events = opt && opt->max_events ? opt->max_events : PADR_DEFAULT_MAX_EVENTS;
+    PadrScript *s = p->script;
+    PadrLine read;
+    PadrStatus status = padr_read_line(line, s->slots, &read);
+    Track *track = read.boot ? &s->boot : &s->frames;
+
+    if (status != PADR_OK) {
+        return fail(p, status);
+    }
+    if (!read.fields) {
+        return 1;
+    }
+    if (p->fields && p->fields != read.fields) {
+        return fail(p, PADR_ERR_MIXED);
+    }
+    p->fields = read.fields;
+    if (track->count && read.frame < track->events[track->count - 1].frame) {
+        return fail(p, PADR_ERR_ORDER);
+    }
+    if (s->frames.count + s->boot.count == p->max_events) {
+        return fail(p, PADR_ERR_TOO_MANY);
+    }
+    return append(track, p->max_events, &read) ? 1 : fail(p, PADR_ERR_MEMORY);
 }
 
-static void report(const Parser *p, PadrError *err)
+static void track_free(Track *t)
 {
+    free(t->events);
+    free(t->state);
+    free(t->moved);
+}
+
+void padr_free(PadrScript *script)
+{
+    if (script) {
+        track_free(&script->frames);
+        track_free(&script->boot);
+        free(script);
+    }
+}
+
+static int track_ready(Track *t, unsigned slots)
+{
+    t->state = (PadrSample *)calloc(slots, sizeof(PadrSample));
+    t->moved = (unsigned *)calloc(slots, sizeof(unsigned));
+    return t->state && t->moved;
+}
+
+/* Returns 1 with an empty script to fill, 0 when the arguments are bad or there is no memory. */
+static int parser_init(Parser *p, const void *input, const PadrOptions *opt)
+{
+    memset(p, 0, sizeof(*p));
+    if (!input || (opt && opt->slots > PADR_MAX_SLOTS)) {
+        return fail(p, PADR_ERR_ARGUMENT);
+    }
+    p->max_events = opt && opt->max_events ? opt->max_events : PADR_DEFAULT_MAX_EVENTS;
+    p->script = (PadrScript *)calloc(1, sizeof(*p->script));
+    if (!p->script) {
+        return fail(p, PADR_ERR_MEMORY);
+    }
+    p->script->slots = opt && opt->slots ? opt->slots : PADR_DEFAULT_SLOTS;
+    if (!track_ready(&p->script->frames, p->script->slots) || !track_ready(&p->script->boot, p->script->slots)) {
+        return fail(p, PADR_ERR_MEMORY);
+    }
+    padr_rewind(p->script);
+    return 1;
+}
+
+/* `good` is what the reading came to; the script is handed over only when it holds something. */
+static PadrScript *finish(Parser *p, int good, PadrError *err)
+{
+    if (good && !p->script->frames.count && !p->script->boot.count) {
+        p->line_number = 0;
+        good = fail(p, PADR_ERR_EMPTY);
+    }
     if (err) {
         *err = p->err;
     }
+    if (good) {
+        return p->script;
+    }
+    padr_free(p->script);
+    return NULL;
 }
 
-static PadrScript *finish(Parser *p, PadrError *err)
-{
-    PadrScript *s;
-    unsigned i;
+/* A line being collected. One place over the limit is kept, for the '\r' of a line of the full length. */
+typedef struct Line {
+    char text[PADR_MAX_LINE + 2];
+    size_t length;
+} Line;
 
-    if (!p->count) {
-        p->line_number = 0;
-        fail(p, PADR_ERR_EMPTY);
-        free(p->events);
-        report(p, err);
-        return NULL;
-    }
-    s = (PadrScript *)calloc(1, sizeof(*s));
-    if (s) {
-        s->state = (PadrSample *)calloc(p->slots, sizeof(PadrSample));
-    }
-    if (!s || !s->state) {
-        free(s);
-        free(p->events);
-        p->line_number = 0;
-        fail(p, PADR_ERR_MEMORY);
-        report(p, err);
-        return NULL;
-    }
-    s->events = p->events;
-    s->count = p->count;
-    s->slots = p->slots;
-    for (i = 0; i < s->slots; ++i) {
-        s->state[i] = padr_neutral(PADR_ABSENT);
-    }
-    p->err.status = PADR_OK;
-    p->err.line = 0;
-    report(p, err);
-    return s;
-}
-
-static int options_ok(const PadrOptions *opt)
+/* The next byte of the input, or -1 at its end. Returns 1 to go on, 0 when the input failed. */
+static int take_byte(Parser *p, Line *line, int byte)
 {
-    return !opt || opt->slots <= PADR_MAX_SLOTS;
+    if (byte == '\n' || byte == -1) {
+        if (byte == -1 && line->length == 0) {
+            return 1; /* no unfinished last line */
+        }
+        ++p->line_number;
+        if (line->length && line->text[line->length - 1] == '\r') {
+            --line->length;
+        }
+        if (line->length > PADR_MAX_LINE) {
+            return fail(p, PADR_ERR_LINE_LONG);
+        }
+        line->text[line->length] = '\0';
+        line->length = 0;
+        return parse_line(p, line->text);
+    }
+    if (byte == '\0' || line->length > PADR_MAX_LINE) {
+        ++p->line_number;
+        return fail(p, byte == '\0' ? PADR_ERR_NUL : PADR_ERR_LINE_LONG);
+    }
+    line->text[line->length++] = (char)byte;
+    return 1;
 }
 
 PadrScript *padr_load_file(const char *path, const PadrOptions *opt, PadrError *err)
 {
     Parser p;
+    Line line;
     FILE *file;
-    char line[PADR_MAX_LINE + 1];
-    size_t length = 0;
-    int byte;
-    int broken = 0;
+    int good, byte;
 
-    parser_init(&p, opt);
-    if (!path || !options_ok(opt)) {
-        fail(&p, PADR_ERR_ARGUMENT);
-        report(&p, err);
-        return NULL;
+    line.length = 0;
+    if (!parser_init(&p, path, opt)) {
+        return finish(&p, 0, err);
     }
     file = fopen(path, "rb");
     if (!file) {
-        fail(&p, PADR_ERR_OPEN);
-        report(&p, err);
-        return NULL;
+        return finish(&p, fail(&p, PADR_ERR_OPEN), err);
     }
-    for (;;) {
+    do {
         byte = fgetc(file);
-        if (byte == EOF || byte == '\n') {
-            if (byte == EOF && length == 0) {
-                break; /* no unfinished last line */
-            }
-            line[length] = '\0';
-            ++p.line_number;
-            if (!parse_line(&p, line)) {
-                broken = 1;
-                break;
-            }
-            length = 0;
-            if (byte == EOF) {
-                break;
-            }
-            continue;
-        }
-        if (byte == '\0' || length == PADR_MAX_LINE) {
-            ++p.line_number;
-            fail(&p, byte == '\0' ? PADR_ERR_NUL : PADR_ERR_LINE_LONG);
-            broken = 1;
+        if (byte == EOF && ferror(file)) {
+            good = fail(&p, PADR_ERR_READ);
             break;
         }
-        line[length++] = (char)byte;
-    }
-    if (!broken && ferror(file)) {
-        fail(&p, PADR_ERR_READ);
-        broken = 1;
-    }
+        good = take_byte(&p, &line, byte == EOF ? -1 : byte);
+    } while (good && byte != EOF);
     fclose(file);
-    if (broken) {
-        free(p.events);
-        report(&p, err);
-        return NULL;
-    }
-    return finish(&p, err);
+    return finish(&p, good, err);
 }
 
 PadrScript *padr_load_text(const char *text, size_t length, const PadrOptions *opt, PadrError *err)
 {
     Parser p;
-    char line[PADR_MAX_LINE + 1];
-    size_t i = 0;
+    Line line;
+    size_t i;
+    int good;
 
-    parser_init(&p, opt);
-    if (!text || !options_ok(opt)) {
-        fail(&p, PADR_ERR_ARGUMENT);
-        report(&p, err);
-        return NULL;
+    line.length = 0;
+    good = parser_init(&p, text, opt);
+    for (i = 0; good && i < length; ++i) {
+        good = take_byte(&p, &line, (unsigned char)text[i]);
     }
-    while (i < length) {
-        size_t n = 0;
-        ++p.line_number;
-        while (i < length && text[i] != '\n') {
-            if (text[i] == '\0' || n == PADR_MAX_LINE) {
-                fail(&p, text[i] == '\0' ? PADR_ERR_NUL : PADR_ERR_LINE_LONG);
-                free(p.events);
-                report(&p, err);
-                return NULL;
-            }
-            line[n++] = text[i++];
-        }
-        if (i < length) {
-            ++i; /* the line break */
-        }
-        line[n] = '\0';
-        if (!parse_line(&p, line)) {
-            free(p.events);
-            report(&p, err);
-            return NULL;
-        }
-    }
-    return finish(&p, err);
+    good = good && take_byte(&p, &line, -1);
+    return finish(&p, good, err);
 }
 
 /* ---- playing ------------------------------------------------------------------------------------------------- */
-
-void padr_free(PadrScript *script)
-{
-    if (script) {
-        free(script->events);
-        free(script->state);
-        free(script);
-    }
-}
 
 unsigned padr_slots(const PadrScript *script)
 {
@@ -314,61 +260,105 @@ unsigned padr_slots(const PadrScript *script)
 
 unsigned padr_event_count(const PadrScript *script)
 {
-    return script ? script->count : 0;
+    return script ? script->frames.count : 0;
+}
+
+unsigned padr_boot_count(const PadrScript *script)
+{
+    return script ? script->boot.count : 0;
+}
+
+static unsigned track_last(const Track *t)
+{
+    return t->count ? t->events[t->count - 1].frame : 0;
 }
 
 unsigned padr_last_frame(const PadrScript *script)
 {
-    return script && script->count ? script->events[script->count - 1].frame : 0;
+    return script ? track_last(&script->frames) : 0;
+}
+
+unsigned padr_last_poll(const PadrScript *script)
+{
+    return script ? track_last(&script->boot) : 0;
+}
+
+static int track_uses(const Track *t, const PadrControl *control)
+{
+    unsigned i, k;
+    for (i = 0; i < t->count; ++i) {
+        const PadrSample *s = &t->events[i].sample;
+        for (k = 0; s->connected != PADR_ABSENT && k < control->count; ++k) {
+            if (padr_control_get(s, control, k) != control->rest) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+int padr_uses(const PadrScript *script, const PadrControl *control)
+{
+    return script && control && (track_uses(&script->frames, control) || track_uses(&script->boot, control));
+}
+
+uint32_t padr_buttons_used(const PadrScript *script)
+{
+    uint32_t used = 0;
+    unsigned i;
+    for (i = 0; script && i < script->frames.count; ++i) {
+        used |= script->frames.events[i].sample.buttons;
+    }
+    for (i = 0; script && i < script->boot.count; ++i) {
+        used |= script->boot.events[i].sample.buttons;
+    }
+    return used;
+}
+
+static void track_rewind(Track *t, unsigned slots)
+{
+    unsigned i;
+    t->position = 0;
+    for (i = 0; i < slots; ++i) {
+        t->state[i] = padr_neutral(PADR_ABSENT);
+        t->moved[i] = 0;
+    }
 }
 
 void padr_rewind(PadrScript *script)
 {
-    unsigned i;
-    if (!script) {
-        return;
+    if (script) {
+        track_rewind(&script->frames, script->slots);
+        track_rewind(&script->boot, script->slots);
     }
-    script->position = 0;
-    for (i = 0; i < script->slots; ++i) {
-        script->state[i] = padr_neutral(PADR_ABSENT);
+}
+
+static void track_sample(Track *t, unsigned slots, unsigned frame, PadrSample *out, unsigned out_slots)
+{
+    unsigned i;
+    while (t->position < t->count && t->events[t->position].frame <= frame) {
+        const Event *e = &t->events[t->position++];
+        t->state[e->slot] = e->sample;
+        t->moved[e->slot] = e->frame;
+    }
+    for (i = 0; i < out_slots; ++i) {
+        out[i] = i < slots ? t->state[i] : padr_neutral(PADR_ABSENT);
+        if (i < slots && t->moved[i] != frame) {
+            memset(out[i].mouse, 0, sizeof(out[i].mouse));
+        }
     }
 }
 
 void padr_sample(PadrScript *script, unsigned frame, PadrSample *out, unsigned out_slots)
 {
-    unsigned i, known = 0;
-
-    if (script) {
-        while (script->position < script->count && script->events[script->position].frame <= frame) {
-            const Event *e = &script->events[script->position++];
-            PadrSample *s = &script->state[e->slot];
-            s->buttons = e->buttons;
-            s->lx = e->lx;
-            s->ly = e->ly;
-            s->connected = e->connected;
-        }
-        known = out_slots < script->slots ? out_slots : script->slots;
-        for (i = 0; i < known; ++i) {
-            out[i] = script->state[i];
-        }
-    }
-    for (i = known; i < out_slots; ++i) {
-        out[i] = padr_neutral(PADR_ABSENT);
-    }
+    static Track none;
+    track_sample(script ? &script->frames : &none, script ? script->slots : 0, frame, out, out_slots);
 }
 
-/* ---- one line ------------------------------------------------------------------------------------------------ */
-
-size_t padr_format_event(char *buf, size_t cap, unsigned frame, unsigned slot, const PadrSample *sample)
+void padr_boot_sample(PadrScript *script, unsigned poll, PadrSample *out, unsigned out_slots)
 {
-    int n;
-    PadrSample s = padr_neutral(PADR_ABSENT);
-    if (sample && sample->connected == PADR_FRESH) {
-        s = *sample;
-    }
-    n = snprintf(buf, cap, "%u %u %04x %u %u %u\n", frame, slot, (unsigned)s.buttons, (unsigned)s.lx, (unsigned)s.ly,
-                 (unsigned)(s.connected == PADR_FRESH));
-    return n > 0 && (size_t)n < cap ? (size_t)n : 0;
+    static Track none;
+    track_sample(script ? &script->boot : &none, script ? script->slots : 0, poll, out, out_slots);
 }
 
 /* ---- button names -------------------------------------------------------------------------------------------- */
@@ -387,77 +377,69 @@ static int same_name(const char *a, size_t a_len, const char *b)
     return 1;
 }
 
-int padr_buttons_parse(const PadrButton *table, size_t count, const char *text, uint16_t *mask)
+/* One word of a button list: "none", a hex number with 0x, or a name of the table. 1, or 0 for anything else. */
+static int parse_button(const PadrButton *table, size_t count, const char *word, size_t length, uint32_t *mask)
 {
-    unsigned total = 0;
-    const char *cursor;
+    size_t i;
+
+    *mask = 0;
+    if (same_name(word, length, "none")) {
+        return 1;
+    }
+    if (length > 2 && word[0] == '0' && (word[1] == 'x' || word[1] == 'X')) {
+        char digits[12];
+        if (length >= sizeof(digits)) {
+            return 0;
+        }
+        memcpy(digits, word, length);
+        digits[length] = '\0';
+        return padr_read_hex(digits, 8, UINT32_MAX, mask);
+    }
+    for (i = 0; i < count; ++i) {
+        if (same_name(word, length, table[i].name)) {
+            *mask = table[i].mask;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int padr_buttons_parse(const PadrButton *table, size_t count, const char *text, uint32_t *mask)
+{
+    uint32_t total = 0;
 
     if (!text || !mask || (count && !table)) {
         return 0;
     }
-    cursor = skip_space(text);
     for (;;) {
-        const char *end = cursor;
-        size_t len, i;
-        int found = 0;
+        const char *end;
+        size_t length;
+        uint32_t one;
 
-        while (*end && *end != '+') {
-            ++end;
+        while (isspace((unsigned char)*text)) {
+            ++text;
         }
-        while (end > cursor && isspace((unsigned char)end[-1])) {
-            --end;
+        for (end = text; *end && *end != '+'; ++end) {
         }
-        len = (size_t)(end - cursor);
-        if (len == 0) {
+        for (length = (size_t)(end - text); length && isspace((unsigned char)text[length - 1]); --length) {
+        }
+        if (!length || !parse_button(table, count, text, length, &one)) {
             return 0;
         }
-        if (same_name(cursor, len, "none")) {
-            found = 1;
-        } else if (len > 2 && cursor[0] == '0' && (cursor[1] == 'x' || cursor[1] == 'X')) {
-            char digits[16];
-            char *stop;
-            unsigned long v;
-            if (len >= sizeof(digits)) {
-                return 0;
-            }
-            memcpy(digits, cursor, len);
-            digits[len] = '\0';
-            v = strtoul(digits, &stop, 16);
-            if (*stop || v > UINT16_MAX) {
-                return 0;
-            }
-            total |= (unsigned)v;
-            found = 1;
-        } else {
-            for (i = 0; i < count; ++i) {
-                if (same_name(cursor, len, table[i].name)) {
-                    total |= table[i].mask;
-                    found = 1;
-                    break;
-                }
-            }
-        }
-        if (!found) {
-            return 0;
-        }
-        cursor = end;
-        while (isspace((unsigned char)*cursor)) {
-            ++cursor;
-        }
-        if (!*cursor) {
+        total |= one;
+        if (!*end) {
             break;
         }
-        ++cursor; /* the plus */
-        cursor = skip_space(cursor);
+        text = end + 1;
     }
-    *mask = (uint16_t)total;
+    *mask = total;
     return 1;
 }
 
-size_t padr_buttons_format(const PadrButton *table, size_t count, uint16_t mask, char *buf, size_t cap)
+size_t padr_buttons_format(const PadrButton *table, size_t count, uint32_t mask, char *buf, size_t cap)
 {
     size_t used = 0, i;
-    unsigned covered = 0;
+    uint32_t covered = 0;
     int n;
 
     if (!buf || !cap) {
@@ -480,7 +462,7 @@ size_t padr_buttons_format(const PadrButton *table, size_t count, uint16_t mask,
         }
     }
     if (mask & ~covered) {
-        n = snprintf(buf + used, cap - used, "%s0x%x", used ? "+" : "", (unsigned)(mask & ~covered));
+        n = snprintf(buf + used, cap - used, "%s0x%lx", used ? "+" : "", (unsigned long)(mask & ~covered));
         if (n < 0 || (size_t)n >= cap - used) {
             buf[0] = '\0';
             return 0;
