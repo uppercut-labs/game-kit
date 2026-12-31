@@ -222,6 +222,9 @@ a.players = 2;
 return pih_main(&a, argc, argv);   /* --profiles <dir> --map <file> [--only a,b] [-v] */
 ```
 
+A real controller that is plugged in does not disturb a run on Windows or macOS: the runner turns off SDL's drivers for
+them. SDL has no such switch on Linux, so unplug it there.
+
 ## What needs a real controller
 
 The virtual joystick replaces the device, not SDL's view of it: HID reports, Windows' own controller stacks, rumble

@@ -449,6 +449,23 @@ static void print_table(PihRun *r)
     free(cell);
 }
 
+/*
+ * Turns off every way SDL finds a real controller, or one that is plugged in takes player 1 from the virtual one.
+ * SDL has no switch for this on Linux: unplug it there.
+ */
+static void only_virtual_controllers(void)
+{
+    static const char *const BACKENDS[] = {
+        SDL_HINT_JOYSTICK_HIDAPI, SDL_HINT_JOYSTICK_DIRECTINPUT, SDL_HINT_XINPUT_ENABLED, SDL_HINT_JOYSTICK_RAWINPUT,
+        SDL_HINT_JOYSTICK_WGI, SDL_HINT_JOYSTICK_GAMEINPUT, SDL_HINT_JOYSTICK_IOKIT, SDL_HINT_JOYSTICK_MFI,
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof(BACKENDS) / sizeof(BACKENDS[0]); i++) {
+        SDL_SetHint(BACKENDS[i], "0");
+    }
+}
+
 int pih_main(const PihAdapter *a, int argc, char **argv)
 {
     const char *profiles_dir = NULL, *map_path = NULL, *only = NULL;
@@ -476,7 +493,7 @@ int pih_main(const PihAdapter *a, int argc, char **argv)
         fprintf(stderr, "usage: %s --profiles <dir> --map <file> [--only <profile>[,<profile>]] [-v]\n", a->name);
         return 64;
     }
-    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "0");   /* only the virtual controllers */
+    only_virtual_controllers();
     if (!SDL_Init(SDL_INIT_GAMEPAD | SDL_INIT_EVENTS)) {
         fprintf(stderr, "%s: SDL: %s\n", a->name, SDL_GetError());
         return 1;
