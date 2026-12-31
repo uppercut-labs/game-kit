@@ -19,7 +19,7 @@
 #          context is then refused one, and software cores still run.
 #          LGP_SDL (default auto): which SDL makes the hidden OpenGL context: auto (SDL3, else SDL2), SDL3 or SDL2.
 #          LGP_LIBRETRO_HEADER: a local copy of the pinned libretro.h, for a build with no network.
-#          LGP_PAD_REPLAY_TAG (default pad-replay@1.0.0): the pad-replay release to fetch when none is beside this folder.
+#          LGP_PAD_REPLAY_TAG (default pad-replay@2.0.0): the pad-replay release to fetch when none is beside this folder.
 cmake_minimum_required(VERSION 3.20)
 if(NOT PROJECT_NAME)
   project(libretro_guest_probe LANGUAGES C)
@@ -35,7 +35,7 @@ message(STATUS "libretro-guest-probe ${LGP_VERSION}")
 # pad-replay: from the game-kit checkout this folder sits in when there is one, else at its release tag.
 if(NOT TARGET padr)
   include(FetchContent)
-  set(LGP_PAD_REPLAY_TAG "pad-replay@1.0.0" CACHE STRING "The pad-replay release tag to fetch")
+  set(LGP_PAD_REPLAY_TAG "pad-replay@2.0.0" CACHE STRING "The pad-replay release tag to fetch")
   get_filename_component(_lgp_kit_root "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
   if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_PAD_REPLAY AND EXISTS "${_lgp_kit_root}/packages/pad-replay/CMakeLists.txt")
     set(FETCHCONTENT_SOURCE_DIR_PAD_REPLAY "${_lgp_kit_root}" CACHE PATH "pad-replay from the checkout beside this package")

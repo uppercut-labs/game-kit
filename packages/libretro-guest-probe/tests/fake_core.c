@@ -13,6 +13,8 @@
  *   0x154  u32  port 0's analog R2 trigger as read (RETRO_DEVICE_INDEX_ANALOG_BUTTON), plus 0x8000
  *   0x158  u32  1 once every port the core declared has been given a device (as Flycast waits for before it attaches
  *               the memory cards in a controller's slots)
+ *   0x15c  u32  port 0's right stick X as read, plus 0x8000
+ *   0x160  u32  port 0's right stick Y as read, plus 0x8000
  *   0x200  a record of 32-bit words for the closed-loop example: [0] 7 once the tick runs, [1] the screen (0 a menu,
  *          1 in play, reached by pressing Start and then B), [2] the player's x as a float (right adds 0.25 and left
  *          takes 0.25 each frame in play, within -4 to 4), [3] frames in play
@@ -286,6 +288,8 @@ void retro_run(void)
     put32(0x108, mask);
     put32(0x10c, (uint32_t)((int)state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X) + 0x8000));
     put32(0x110, (uint32_t)((int)state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y) + 0x8000));
+    put32(0x15c, (uint32_t)((int)state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X) + 0x8000));
+    put32(0x160, (uint32_t)((int)state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y) + 0x8000));
     put32(0x150, (uint32_t)(uint16_t)state_cb(1, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK));
     put32(0x154, (uint32_t)((int)state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_BUTTON,
                                           RETRO_DEVICE_ID_JOYPAD_R2) + 0x8000));

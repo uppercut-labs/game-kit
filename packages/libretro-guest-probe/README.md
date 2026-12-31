@@ -16,11 +16,12 @@ libretro-guest-probe --map start=0x0008 --map b=0x4000 \
 
 The game and the core are the caller's. Nothing here ships a core, a BIOS or game data, and the tests use a fake core with no emulation.
 
-Version 1.2.1. Written in C (C11) with CMake. MIT licence. It depends on [`pad-replay`](../pad-replay) for the replay format.
+Version 2.0.0. Written in C (C11) with CMake. MIT licence. It depends on [`pad-replay`](../pad-replay) for the replay format.
 
 ## What it does
 
-- **Scripted input.** `--replay` plays a [pad-replay](../pad-replay/docs/format.md) file into the core's ports (slot N feeds port N), or `--tap TICK:MASK[:HOLD]` makes a short script on the command line. The button bits are the port's own; `--map NAME=MASK` says which bit is which libretro joypad button (`b y select start up down left right a x l r l2 r2 l3 r3`).
+- **Scripted input.** `--replay` plays a [pad-replay](../pad-replay/docs/format.md) file into the core's ports (slot N feeds port N), or `--tap TICK:MASK[:HOLD]` makes a short script on the command line. The button bits are the port's own; `--map NAME=MASK` says which bit is which libretro joypad button (`b y select start up down left right a x l r l2 r2 l3 r3`), any of 32 bits. Both sticks go to the core's analog sticks, the analog triggers to its analog L2 and R2, and a pressure to the analog value of the button its bit is mapped to; a button that is down with neither reads fully pressed.
+- **Nothing lost in silence.** A joypad has no motion, mouse, keyboard, light gun, touch, wheel or cabinet switches, no "unreadable" and no input before the first frame. When a replay uses one, or a button bit that no `--map` names, the log has a line for it, `INPUT_LOST motion` or `INPUT_LOST held=0x10000`, and `LgpResult.input_lost` counts them.
 - **Recording.** `--record FILE` writes the pad states the core actually asked for, in the same format and only when they change, so a second run can replay what the first run saw. The file is created exclusively.
 - **Core options.** `--option KEY=VALUE` answers a core's option query; `KEY` may use `*` (`'*serial*=enabled'`). The first matching entry wins and each answered key is logged once. A key nothing matches is left to the core's default.
 - **Guest memory.** The core's system RAM (or another memory block, `--memory-id`) is read by address. `--tick` names the guest's own frame counter, `--watch NAME=ADDR[:SIZE]` logs a value whenever it changes, `--expect NAME=VALUE` fails the run unless the value was seen, and `--stop NAME=VALUE[@TICK]` ends the run once it is. Addresses are the guest's own (a symbol address from the toolchain's `nm`); `--address-mask` turns one into an offset (`0x00ffffff` for a console that mirrors its RAM at several bases). Sizes are 1, 2 or 4 bytes, little endian, or big endian with `be` (`4be`).
@@ -35,7 +36,7 @@ Version 1.2.1. Written in C (C11) with CMake. MIT licence. It depends on [`pad-r
 
 Exit codes: 0 ran and every `--expect` was seen, 1 an `--expect` was not seen, 2 usage, 3 the core would not load, 4 the game would not load, 5 the record file or a capture output could not be created or written, or a captured frame changed size.
 
-The log (standard error) has one line per event, for a script to read: `CORE name version`, `AV core fps=F sample_rate=R base=WxH max=WxH`, `OPTION key=value`, `HW_CONTEXT ...`, `PORTS declared=N joypad=N none=N`, `WATCH name host_frame=N tick=T value=0x..`, `CAPTURE video_frames=N size=WxH audio_frames=N error=0|1`, `FRAMES runs=N presented=N repeated=N no_video=N guest_stalls=N guest_leaps=N max_run_us=N audio_frames=N`, `EXPECT name=0x.. PASS|FAIL`, `PROBE PASS|FAIL frames=N not_ready=N tick=T stopped=0|1`.
+The log (standard error) has one line per event, for a script to read: `CORE name version`, `AV core fps=F sample_rate=R base=WxH max=WxH`, `OPTION key=value`, `HW_CONTEXT ...`, `PORTS declared=N joypad=N none=N`, `INPUT_LOST control`, `WATCH name host_frame=N tick=T value=0x..`, `CAPTURE video_frames=N size=WxH audio_frames=N error=0|1`, `FRAMES runs=N presented=N repeated=N no_video=N guest_stalls=N guest_leaps=N max_run_us=N audio_frames=N`, `EXPECT name=0x.. PASS|FAIL`, `PROBE PASS|FAIL frames=N not_ready=N tick=T stopped=0|1`.
 
 ## Install
 
@@ -45,7 +46,7 @@ This is a C library and tool, so it is not on a package index. A project takes i
 include(FetchContent)
 FetchContent_Declare(libretro_guest_probe
   GIT_REPOSITORY https://github.com/uppercut-labs/game-kit.git
-  GIT_TAG        libretro-guest-probe@1.2.1
+  GIT_TAG        libretro-guest-probe@2.0.0
   GIT_SHALLOW    TRUE
   SOURCE_SUBDIR  packages/libretro-guest-probe)
 FetchContent_MakeAvailable(libretro_guest_probe)
@@ -57,7 +58,7 @@ target_link_libraries(my-tool PRIVATE lgp)          # the library; the command l
 
 | What | From | Pinned by |
 | --- | --- | --- |
-| `pad-replay` | this repository, from the checkout beside this folder when there is one, else at the tag `LGP_PAD_REPLAY_TAG` (default `pad-replay@1.0.0`) | the tag |
+| `pad-replay` | this repository, from the checkout beside this folder when there is one, else at the tag `LGP_PAD_REPLAY_TAG` (default `pad-replay@2.0.0`) | the tag |
 | `libretro.h` | the RetroArch repository, `libretro-common/include/libretro.h` at commit `39fd949a6d45586501251a94cf795c5bba974606` | its SHA-256, `469b0fbe2919ca9f5372b48a94ff8af51f70ee00c364798ec70670ecf6b7f9da`; a different file fails the configure |
 | SDL3 (3.2 or later) or SDL2 (2.0.18 or later) | the system or `-DCMAKE_PREFIX_PATH` | `find_package`, SDL3 first; `-DLGP_SDL=SDL3` or `-DLGP_SDL=SDL2` picks one. `-DLGP_REQUIRE_SDL=OFF` builds with neither, and a core that wants OpenGL is then refused one |
 
@@ -98,7 +99,8 @@ int code = lgp_run(&config, &result);
 | Part | What it does |
 | --- | --- |
 | `lgp_options_*` | The option table: `*` patterns, first match wins, an answer reported once. |
-| `lgp_button_id`, `lgp_map_parse`, `lgp_pads_init`, `lgp_pads_state` | The input bridge: the port's bits to libretro joypad buttons, the left stick as `(axis - 128) * 256`, the whole-joypad mask. This is what `retro_input_state` returns. |
+| `lgp_button_id`, `lgp_map_parse`, `lgp_pads_init`, `lgp_pads_state` | The input bridge: the port's bits to libretro joypad buttons, both sticks as `(axis - 128) * 256`, triggers and pressures as analog buttons, the whole-joypad mask. This is what `retro_input_state` returns. |
+| `lgp_script_lost` | The controls a replay uses that a joypad does not have. |
 | `lgp_probe_*`, `lgp_memory_read` | Watches, the guest tick, stop rules and expectations over a block of memory. `lgp_probe_sample` takes any block, so it can be tested against a fake memory map. |
 | `lgp_ram_window_init`, `lgp_ram_window_add_base`, `lgp_ram_offset`, `lgp_ram_parse_offset` | A guest address to an offset into the memory the core exposes. |
 | `lgp_nm_lookup`, `lgp_read_words` | A symbol's address from an `nm` listing; a record of 32-bit words out of guest memory. |
@@ -107,6 +109,8 @@ int code = lgp_run(&config, &result);
 | `lgp_run`, `lgp_config_defaults` | Loads the core and runs it, with the frame hook and capture when they are set. One run at a time per process: libretro's callbacks carry no user pointer, so the state is static. |
 
 Everything added in 1.1.0 is off unless it is set, and the fields are at the end of `LgpConfig` and `LgpResult`, so a 1.0.0 caller builds and runs as before. In 1.2.0 the ports a core declares past `ports` are set to `RETRO_DEVICE_NONE` rather than left unset, and `LgpResult` ends with `ports_declared` and `ports_set`. 1.2.1 changes no interface: it calls a hardware-render core's `context_destroy` before unloading the game.
+
+2.0.0 needs pad-replay 2.0.0, whose `PadrSample` has another shape: code that fills `LgpPads.pad` starts from `padr_neutral`. `LgpButtonMap.mask` is `uint32_t`. A core that reads the right stick or the analog buttons now gets them from the replay, where 1.2.1 gave 0, and `--record` writes pad-replay's ten-field lines. Replays of six-field lines still play.
 
 ## Drive a game from its memory
 
@@ -150,7 +154,7 @@ lgp_run(&config, &result);
 /* result.counters: runs, presented, repeated, no_video, guest_stalls, guest_leaps, captured_video, captured_audio */
 ```
 
-The buttons are libretro joypad bits (bit N is `RETRO_DEVICE_ID_JOYPAD_*` N: 3 Start, 6 left, 7 right, 13 R2), and a pressed L2 or R2 also reads as a fully pressed analog trigger, which is how cores such as Flycast read the triggers. With a replay set as well, the hook is handed the replay's buttons for the next frame and may change them, and `--record` writes what the core read. The hook runs before the not-started guard, so it sees every frame and decides for itself what to do before the guest is ready.
+The buttons are libretro joypad bits (bit N is `RETRO_DEVICE_ID_JOYPAD_*` N: 3 Start, 6 left, 7 right, 13 R2), and a pressed L2 or R2 also reads as a fully pressed analog trigger (or as far as the replay pulls it), which is how cores such as Flycast read the triggers. The sticks come from the replay. With a replay set as well, the hook is handed the replay's buttons for the next frame and may change them, and `--record` writes what the core read. The hook runs before the not-started guard, so it sees every frame and decides for itself what to do before the guest is ready.
 
 The raw streams go straight into FFmpeg, with the size and rates from the `AV` and `CAPTURE` log lines:
 
@@ -173,7 +177,7 @@ lgp-closed-loop --symbols game.sym --record-symbol _game_record --tick-symbol _f
     flycast_libretro.dylib game.cdi ./isolated-system-folder
 ```
 
-The package's tests run it against the fake core. Against a real core and game it was run with the Flycast libretro core (built from commit `3a5267a5e`), which renders through OpenGL, and a Dreamcast game built with KallistiOS that publishes such a record, on macOS 27 (Apple M6). The first Start press skipped the opening and the first B press launched the game, 36 frames after the guest started. Then:
+The package's tests run it against the fake core. Against a real core and game it was run with the Flycast libretro core (built from commit `3a5267a5e`), which renders through OpenGL, and a Dreamcast game built with KallistiOS that publishes such a record, on macOS 27 (Apple silicon). The first Start press skipped the opening and the first B press launched the game, 36 frames after the guest started. Then:
 
 | | SDL3 build | SDL2 build (sdl2-compat) |
 | --- | --- | --- |
@@ -204,11 +208,18 @@ Left to the caller, because they know a game: what the guest's memory means (the
 
 The tests need no display, no GPU and no libretro core. They cover the option table, the input bridge, the memory probe against a fake memory map, the RAM window, `nm` lookup, word reads, frame conversion, the command line, and the host end to end against a fake core (`tests/fake_core.c`, a few functions with no emulation) for scripted input, option answers, every port a core declares given a joypad or nothing, the not-started guard, the frame bound, a stop rule, expectations, recording, a hardware-render request refused where no display exists, the context's life against a stand-in context (`tests/gl_fake.c`, so no display is needed: `context_reset` after loading, `context_destroy` with the context still current before `retro_unload_game` and `retro_deinit`, and neither when the context was refused or the game did not load), the frame hook driving two ports from guest memory (with the analog trigger), the frame counts, the guest's stalls and leaps, capture of video and audio with its frame limit, a frame of the wrong size, and the closed-loop example.
 
+Tested at 2.0.0:
+
+| System | Toolchain | Result |
+| --- | --- | --- |
+| macOS 27.2.1, Apple silicon | Apple clang 21.0.0, CMake 4.5.1, Ninja, SDL3 3.4.20, `tools/check-c.sh` | pass, with the fake core |
+| Windows 11 x64 | MSYS2 UCRT64 clang, CMake, Ninja, SDL3, `tools\check-c.ps1` | pass, with the fake core |
+
 Tested at 1.2.1:
 
 | System | Toolchain | Result |
 | --- | --- | --- |
-| macOS 27.2.1 (Apple M6) | Apple clang 21.0.0, CMake 4.5.1, Ninja, SDL3 3.4.20, `tools/check-c.sh`, and the release tarball built in an empty folder | pass, the host test at 79 checks and the context test at 94 |
+| macOS 27.2.1 (Apple silicon) | Apple clang 21.0.0, CMake 4.5.1, Ninja, SDL3 3.4.20, `tools/check-c.sh`, and the release tarball built in an empty folder | pass, the host test at 79 checks and the context test at 94 |
 | Linux arm64 (Debian trixie, in a container, no GPU) | gcc 14.2.0, CMake 3.31.6, SDL3 3.2.10, `build-and-test.sh`; again with `-DLGP_SDL=SDL2` (SDL2 2.32.4), with `-DLGP_REQUIRE_SDL=OFF`, and under AddressSanitizer and UBSan | pass |
 | Windows 11 Pro (10.0.26300) | MSYS2 UCRT64 clang 22.1.8, CMake 4.4.3, Ninja, SDL3 3.4.16, `build-and-test.ps1` in PowerShell 7 | pass; built against 1.2.0's `host.c`, the context test fails with `'hw reset unload deinit '` |
 
@@ -216,8 +227,8 @@ Tested at 1.2.0:
 
 | System | Toolchain | Result |
 | --- | --- | --- |
-| macOS 27.2.1 (Apple M6) | Apple clang 21.0.0, CMake 4.5.1, Ninja, SDL3 3.4.20, `tools/check-c.sh` | pass, the host test at 79 checks |
-| Flycast libretro core (commit `3a5267a5e`) booting the Dreamcast BIOS with no game, macOS 27.2.1 (Apple M6) | the tool, `--ports 1` and `--ports 4`, with `*_device_port1_slot1=VMU` and `*_device_port1_slot2=VMU`, against 1.1.0 the same way | pass: with one pad, 1.2.0 logs `PORTS declared=4 joypad=1 none=3`, the core reads both slot options and makes `vmu_save_A1.bin` and `vmu_save_A2.bin`, and no card for ports B to D; 1.1.0 with one pad never read the slot options and made no card |
+| macOS 27.2.1 (Apple silicon) | Apple clang 21.0.0, CMake 4.5.1, Ninja, SDL3 3.4.20, `tools/check-c.sh` | pass, the host test at 79 checks |
+| Flycast libretro core (commit `3a5267a5e`) booting the Dreamcast BIOS with no game, macOS 27.2.1 (Apple silicon) | the tool, `--ports 1` and `--ports 4`, with `*_device_port1_slot1=VMU` and `*_device_port1_slot2=VMU`, against 1.1.0 the same way | pass: with one pad, 1.2.0 logs `PORTS declared=4 joypad=1 none=3`, the core reads both slot options and makes `vmu_save_A1.bin` and `vmu_save_A2.bin`, and no card for ports B to D; 1.1.0 with one pad never read the slot options and made no card |
 | Linux arm64 (Debian trixie, in a container, no GPU) | gcc 14.2.0, CMake 3.31.6, SDL3 3.2.10, `build-and-test.sh`; again with `-DLGP_SDL=SDL2` (SDL2 2.32.4), with `-DLGP_REQUIRE_SDL=OFF`, and under AddressSanitizer and UBSan | pass |
 | Windows 11 Pro (10.0.26300) | MSYS2 UCRT64 clang 22.1.8, CMake 4.4.3, Ninja, SDL3 3.4.16, `build-and-test.ps1` in PowerShell 7 | pass, the host test at 79 checks |
 
@@ -225,8 +236,8 @@ Tested at 1.1.0:
 
 | System | Toolchain | Result |
 | --- | --- | --- |
-| macOS 27.0 (Apple M6) | Apple clang 21.0.0, CMake 4.5.1, Ninja, SDL3 3.4.20, `tools/check-c.sh`; the package again with `-DLGP_SDL=SDL2` (sdl2-compat 2.32.74) | pass |
-| Flycast libretro core (commit `3a5267a5e`, OpenGL) with a Dreamcast game, macOS 27.0 (Apple M6) | the closed-loop example, SDL3 and SDL2 builds | pass: see [The closed-loop example](#the-closed-loop-example) |
+| macOS 27.0 (Apple silicon) | Apple clang 21.0.0, CMake 4.5.1, Ninja, SDL3 3.4.20, `tools/check-c.sh`; the package again with `-DLGP_SDL=SDL2` (sdl2-compat 2.32.74) | pass |
+| Flycast libretro core (commit `3a5267a5e`, OpenGL) with a Dreamcast game, macOS 27.0 (Apple silicon) | the closed-loop example, SDL3 and SDL2 builds | pass: see [The closed-loop example](#the-closed-loop-example) |
 | Linux arm64 (Debian trixie, in a container, no GPU) | gcc 14.2, CMake 3.31.6, SDL3 3.2.10, the package and its example consumer as `tools/check-c.sh` builds them; the package again with `-DLGP_SDL=SDL2` (SDL2 2.32.4), with `-DLGP_REQUIRE_SDL=OFF`, and under AddressSanitizer and UBSan | pass |
 | Windows 11 Pro (10.0.26300) | MSYS2 UCRT64 clang 22.1.8, CMake 4.4.3, Ninja, SDL3 3.4.16, `build-and-test.ps1` in PowerShell 7 | pass |
 
@@ -236,7 +247,7 @@ Tested at 1.0.0:
 | --- | --- | --- |
 | Linux x86-64 (Ubuntu 24.04, in a container, no GPU) | gcc 13, SDL3 3.4, `check-c.sh`; also built with `-DLGP_REQUIRE_SDL=OFF`, and under AddressSanitizer and UBSan | pass |
 | Windows 11 Pro (10.0.26300) | MSYS2 UCRT64 clang 22.1.8, SDL3 from MSYS2, `tools\check-c.ps1` in PowerShell 7 | pass. This run found that an address over 32 bits was accepted on Windows, where `unsigned long` is 32 bits; it is now refused there too |
-| macOS 27.0 (Apple M6) | Apple clang 21.0.0, CMake 4.5.1, Ninja, `tools/check-c.sh` | pass |
+| macOS 27.0 (Apple silicon) | Apple clang 21.0.0, CMake 4.5.1, Ninja, `tools/check-c.sh` | pass |
 
 ## Layout
 
