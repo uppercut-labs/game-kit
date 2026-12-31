@@ -13,7 +13,7 @@ def test_mask_from_names():
 
 
 def test_unknown_names():
-    for text in ("Circle", "Start+", "", "0x", "0x10000"):
+    for text in ("Circle", "Start+", "", "0x", "0x100000000"):
         with pytest.raises(KeyError):
             TABLE.mask(text)
 
@@ -25,6 +25,6 @@ def test_names_from_mask():
 
 
 def test_the_table_checks_itself():
-    for bad in ({"": 1}, {"a+b": 1}, {"none": 1}, {"x": 0}, {"x": 0x10000}, {"A": 1, "a": 2}):
+    for bad in ({"": 1}, {"a+b": 1}, {"none": 1}, {"x": 0}, {"x": 0x100000000}, {"A": 1, "a": 2}):
         with pytest.raises(ValueError):
             ButtonTable(bad)

@@ -12,7 +12,9 @@ from enum import IntFlag
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
-from ._replay import Event, iter_state
+from ._controls import CONTROLS
+from ._event import Event, uses
+from ._replay import iter_state
 
 HEADER_SIZE = 256
 PAD_SIZE = 8
@@ -97,6 +99,7 @@ class DtmBuilder:
         self.ports = tuple(sorted(ports))  # a DTM lists the pads in port order
         self.author = author
         self.ticks = ticks
+        self.losses: tuple[str, ...] = ()  # what replay_to_dtm could not carry, one text each
         self._frames: list[bytes] = []
 
     def add_frame(self, pads: Mapping[int, bytes] | None = None) -> "DtmBuilder":
@@ -126,6 +129,34 @@ class DtmBuilder:
         return target
 
 
+# The rows of CONTROLS a GameCube pad in a DTM has a place for. The rest are losses, `held` for the bits no button takes.
+_CARRIED = {"left_x", "left_y", "right_x", "right_y", "left_trigger", "right_trigger"}
+
+
+def _losses(events: Iterable[Event], frames: int, ports: Mapping[int, int], taken: int) -> list[str]:
+    """What the events move that the movie has no place for, each with the first frame it happens at."""
+    found: dict[str, str] = {}
+    for event in events:
+        if event.boot:
+            found.setdefault("boot", f"boot lines (from poll {event.frame}), input outside the frames")
+        if event.boot or event.slot not in ports or event.frame >= frames:
+            continue
+        where = f"slot {event.slot} from frame {event.frame}"
+        for control in CONTROLS:
+            name = control.token or control.name
+            if control.name == "held":
+                if event.buttons & ~taken:
+                    found.setdefault(name, f"held bits {event.buttons & ~taken:#x} ({where}), which have no GCButton")
+            elif control.name not in _CARRIED and uses(event, control):
+                found.setdefault(name, f"{name} ({where})")
+    return list(found.values())
+
+
+def _flip(value: int) -> int:
+    """A replay's y (0 up, 128 at rest) as a GameCube one (255 up, 128 at rest)."""
+    return min(256 - value, 255)
+
+
 def replay_to_dtm(
     events: Iterable[Event],
     frames: int,
@@ -134,13 +165,19 @@ def replay_to_dtm(
     ports: Mapping[int, int],
     buttons: Mapping[int, int] | None = None,
     author: str = "",
+    flip_y: bool = True,
+    allow_loss: bool = False,
 ) -> DtmBuilder:
     """Turn replay events into a movie of `frames` frames.
 
     `ports` maps a replay slot to a GameCube port (`{0: 0, 1: 2}` plays slot 0 on port 1 and slot 1 on port 3).
     `buttons` maps a replay button bit to a GCButton; with None the replay's bits are taken as GCButton bits as they
-    are. A replay stick maps straight onto the main stick, a slot not yet mentioned or not connected is a connected pad
-    at rest, and bits the map does not name are dropped.
+    are. The left stick becomes the main stick and the right one the C stick, both triggers go over, and a slot not yet
+    mentioned or not connected is a port with no pad. A replay's stick has 0 at the top and a GameCube's 255, so y is
+    turned over; `flip_y=False` is for a replay written with GameCube values.
+
+    A movie has no place for the other controls, for a button bit without a GCButton, or for boot lines. When the replay
+    uses one, DtmError names them all; with `allow_loss=True` the movie is made without them and `losses` names them.
     """
     if not ports:
         raise DtmError("ports maps at least one replay slot to a GameCube port")
@@ -148,21 +185,30 @@ def replay_to_dtm(
         raise DtmError("two replay slots map to the same GameCube port")
     builder = DtmBuilder(game_id, sorted(ports.values()), author=author)
     events = list(events)
+    taken = 0
+    for bit in [0xFFFF & ~int(GCButton.CONNECTED)] if buttons is None else buttons:
+        taken |= int(bit)
+    builder.losses = tuple(_losses(events, frames, ports, taken))
+    if builder.losses and not allow_loss:
+        raise DtmError(f"a DTM cannot hold {'; '.join(builder.losses)}")
     slot_count = max([event.slot for event in events] + list(ports)) + 1
     for state in iter_state(events, frames, slots=slot_count):
         pads: dict[int, bytes] = {}
         for slot, port in ports.items():
             event = state[slot]
             if event is None or not event.connected:
-                pads[port] = gc_pad()
+                pads[port] = gc_pad(connected=False)
                 continue
             if buttons is None:
-                bits = event.buttons
+                bits = event.buttons & 0xFFFF
             else:
                 bits = 0
                 for source, target in buttons.items():
                     if event.buttons & source:
                         bits |= int(target)
-            pads[port] = gc_pad(bits, stick=(event.lx, event.ly))
+            left_y, right_y = (_flip(event.ly), _flip(event.ry)) if flip_y else (event.ly, event.ry)
+            pads[port] = gc_pad(
+                bits, trigger_l=event.lt, trigger_r=event.rt, stick=(event.lx, left_y), c_stick=(event.rx, right_y)
+            )
         builder.add_frame(pads)
     return builder
