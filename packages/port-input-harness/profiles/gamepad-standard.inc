@@ -18,5 +18,9 @@ control leftstick-up gaxis lefty -32767 0
 control leftstick-right gaxis leftx 32767 0
 control leftstick-down gaxis lefty 32767 0
 control leftstick-left gaxis leftx -32767 0
+control rightstick-up gaxis righty -32767 0
+control rightstick-right gaxis rightx 32767 0
+control rightstick-down gaxis righty 32767 0
+control rightstick-left gaxis rightx -32767 0
 control leftstickclick gbutton leftstick
 control rightstickclick gbutton rightstick

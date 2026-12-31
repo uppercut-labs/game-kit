@@ -9,8 +9,9 @@ only be checked with real hardware in someone's hands:
   (a trigger as an axis or a button, a d-pad as a hat or buttons, GUIDs, dead zones); the Xbox profile uses the IDs SDL's XInput
   driver reports, not the driver
 - generic DirectInput pads whose axes and hats aren't where the port's fallback expects them
-- rumble and every other output: the harness sees the call SDL makes, not a motor turning; the same for LEDs, adaptive
-  triggers and gyro
+- rumble and every other output: the harness sees the call SDL makes, not a motor turning; the same for LEDs and adaptive
+  triggers
+- motion as a real sensor gives it: the harness sends exact values, with no noise, drift or calibration
 - Bluetooth pairing, latency, a real cable pull, wake from sleep
 - Steam Input, controller overlays and remapping tools between the pad and the game
 - focus: the window being active while a real pad is used (virtual joystick events follow SDL's focus rule too, so that

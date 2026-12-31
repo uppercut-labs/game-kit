@@ -4,10 +4,12 @@
  *
  *   profiles   a controller as data (a .profile file): vendor and product IDs, SDL type, layout, prompt family,
  *              and its physical controls by name
- *   devices    attach and detach a virtual controller of a profile; press, release, move a stick; rumble received
+ *   devices    attach and detach a virtual controller of a profile; press, release, move a stick, pull a trigger, touch
+ *              the touchpad, tilt it; rumble received
  *   maps       what a port expects each control to give, as data: a table from control names to the port's own
  *              state bits (a uint32), loaded from a .map file the port supplies
- *   scripts    scripted input: press, hold, release, stick, wait, plug, unplug, one step per frame
+ *   scripts    scripted input: press, hold, release, stick, trigger, touch, accel, gyro, wait, plug, unplug, one step per
+ *              frame
  *
  * pihrun.h is the check runner a port builds its test with.
  */
@@ -20,10 +22,12 @@
 #include <SDL3/SDL.h>
 
 /* The version of this library. CMakeLists.txt reads it from here (PIH_VERSION); a release tag is port-input-harness@<this>. */
-#define PIH_VERSION "1.0.0"
+#define PIH_VERSION "2.0.0"
 
 #define PIH_MAX_CONTROLS 96
-#define PIH_SLOTS 4
+#define PIH_SLOTS 8
+#define PIH_MAX_TOUCHPADS 2
+#define PIH_MAX_SENSORS 2
 
 typedef enum { PIH_BUTTON, PIH_AXIS, PIH_HAT } PihControlType;
 
@@ -49,6 +53,9 @@ typedef struct {
     int naxes, nbuttons, nhats;    /* a joystick's; a gamepad has SDL's standard set */
     PihControl controls[PIH_MAX_CONTROLS];
     int ncontrols;
+    int ntouchpads, fingers[PIH_MAX_TOUCHPADS]; /* touchpads, and how many fingers each follows */
+    int nsensors;
+    SDL_SensorType sensors[PIH_MAX_SENSORS]; /* SDL_SENSOR_ACCEL, SDL_SENSOR_GYRO */
 } PihProfile;
 
 typedef struct PihProfiles PihProfiles;
@@ -76,8 +83,16 @@ SDL_Joystick *pih_joystick(const PihDevice *d);
 void pih_set_control(PihDevice *d, const PihControl *c, int down);
 int pih_press(PihDevice *d, const char *control, int down);   /* by name; 0 if the profile has no such control */
 void pih_release_all(PihDevice *d);
-/* A stick as the bytes a pad reports (0x80 centred): which 0 left, 1 right. A joystick has only its first two axes. */
+/* A stick as the bytes a pad reports (0x80 centred, 0 and 255 the ends of the axis): which 0 left, 1 right. A joystick's
+   are its axes 0 and 1, and 2 and 3. */
 void pih_stick(PihDevice *d, int which, uint8_t x, uint8_t y);
+/* A gamepad's trigger as the byte a pad reports, 0 released to 255: which 0 left, 1 right. 0 for a joystick, whose pedals
+   and triggers are axes of its profile (pih_raw_axis). */
+int pih_trigger(PihDevice *d, int which, uint8_t value);
+/* A finger on a touchpad, 0 to 1 from the top left; down 0 lifts it. 0 if the profile has no such touchpad or finger. */
+int pih_touch(PihDevice *d, int touchpad, int finger, int down, float x, float y);
+/* A motion sensor's x, y, z as SDL gives them: m/s2 for SDL_SENSOR_ACCEL, rad/s for SDL_SENSOR_GYRO. 0 if it has none. */
+int pih_sensor(PihDevice *d, SDL_SensorType type, float x, float y, float z);
 /* An axis by its raw value, for thresholds (gamepad: an SDL_GamepadAxis; joystick: its axis number). */
 void pih_raw_axis(PihDevice *d, int axis, int value);
 
@@ -123,7 +138,11 @@ uint32_t pih_hold(PihDevice *d, PihMap *m, uint32_t want);
  *     release <slot> <control>
  *     hold <slot> <control> <n>         pressed for n frames, then released; runs alongside later lines
  *     stick <slot> left|right <x> <y>   bytes, 0x80 centred
+ *     trigger <slot> left|right <value> a byte, 0 released
  *     axis <slot> <axis> <value>        raw
+ *     touch <slot> <finger> <x> <y>     the first touchpad, 0 to 1 from the top left; `touch <slot> <finger> up` lifts it
+ *     accel <slot> <x> <y> <z>          m/s2, held until the next one
+ *     gyro <slot> <x> <y> <z>           rad/s, held until the next one
  *     release-all <slot>
  *     wait <n>                          what makes time pass
  *     end

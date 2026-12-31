@@ -58,13 +58,18 @@ void pih_rig_unplug(PihRig *r, int slot)
 
 /* ------------------------------------------------------------------ scripts */
 
-typedef enum { OP_PLUG, OP_UNPLUG, OP_PRESS, OP_RELEASE, OP_HOLD, OP_STICK, OP_AXIS, OP_RELEASE_ALL, OP_WAIT, OP_END } Op;
+typedef enum {
+    OP_PLUG, OP_UNPLUG, OP_PRESS, OP_RELEASE, OP_HOLD, OP_STICK, OP_TRIGGER, OP_AXIS, OP_TOUCH, OP_ACCEL, OP_GYRO,
+    OP_RELEASE_ALL, OP_WAIT, OP_END
+} Op;
 
 typedef struct {
     Op op;
     int slot;
     char arg[32];       /* a profile or control */
-    int a, b, c;        /* hold: frames; stick: which, x, y; axis: axis, value; wait: frames */
+    int a, b, c;        /* hold: frames; stick: which, x, y; trigger: which, value; axis: axis, value; touch: finger, down;
+                           wait: frames */
+    float v[3];         /* touch: x, y; accel and gyro: x, y, z */
     int line;
 } Step;
 
@@ -116,6 +121,9 @@ PihScript *pih_script_parse(const char *text, const char *name, char *err, size_
         st.line = ln;
         slot = n >= 2 ? atoi(a1) : 0;
         st.slot = slot;
+        if (strcmp(w, "wait") && strcmp(w, "end") && (n < 2 || a1[0] < '0' || a1[0] > '9' || slot >= PIH_SLOTS)) {
+            goto bad;
+        }
         if (!strcmp(w, "plug") && n == 3) {
             st.op = OP_PLUG;
             snprintf(st.arg, sizeof(st.arg), "%s", a2);
@@ -135,6 +143,25 @@ PihScript *pih_script_parse(const char *text, const char *name, char *err, size_
             st.a = atoi(a1);
         } else if (!strcmp(w, "end") && n == 1) {
             st.op = OP_END;
+        } else if (!strcmp(w, "trigger") && n == 4 && (!strcmp(a2, "left") || !strcmp(a2, "right"))) {
+            st.op = OP_TRIGGER;
+            st.a = !strcmp(a2, "right");
+            st.b = atoi(a3);
+            if (st.b < 0 || st.b > 255) {
+                goto bad;
+            }
+        } else if (!strcmp(w, "touch") && n == 4) {
+            st.op = OP_TOUCH;
+            st.a = atoi(a2);
+            st.b = strcmp(a3, "up") != 0;
+            if (st.b && sscanf(line, "%*s %*s %*s %f %f", &st.v[0], &st.v[1]) != 2) {
+                goto bad;
+            }
+        } else if ((!strcmp(w, "accel") || !strcmp(w, "gyro")) && n == 4) {
+            st.op = w[0] == 'a' ? OP_ACCEL : OP_GYRO;
+            if (sscanf(line, "%*s %*s %f %f %f", &st.v[0], &st.v[1], &st.v[2]) != 3) {
+                goto bad;
+            }
         } else if ((!strcmp(w, "stick") || !strcmp(w, "axis")) && n >= 3) {
             char rest[32] = "";
 
@@ -218,6 +245,11 @@ uint64_t pih_script_frames(const PihScript *s)
     return s->frame;
 }
 
+static void lacks(const PihScript *s, const Step *st, const PihDevice *d, const char *what)
+{
+    fprintf(stderr, "%s:%d: %s has no %s\n", s->name, st->line, pih_profile(d)->name, what);
+}
+
 int pih_script_frame(PihScript *s, PihRig *r)
 {
     int i, more = 1;
@@ -263,7 +295,15 @@ int pih_script_frame(PihScript *s, PihRig *r)
             }
             break;
         case OP_HOLD:
-            if (d && pih_press(d, st->arg, 1) && s->nholds < 32) {
+            if (!d) {
+                break;
+            }
+            if (!pih_find_control(pih_profile(d), st->arg)) {
+                fprintf(stderr, "%s:%d: %s has no control %s\n", s->name, st->line, pih_profile(d)->name, st->arg);
+            } else if (s->nholds == 32) {
+                fprintf(stderr, "%s:%d: more than 32 holds at once\n", s->name, st->line);
+            } else {
+                pih_press(d, st->arg, 1);
                 s->holds[s->nholds].slot = st->slot;
                 snprintf(s->holds[s->nholds].control, sizeof(s->holds[0].control), "%s", st->arg);
                 s->holds[s->nholds++].left = st->a > 0 ? st->a : 1;
@@ -277,6 +317,22 @@ int pih_script_frame(PihScript *s, PihRig *r)
         case OP_STICK:
             if (d) {
                 pih_stick(d, st->a, (uint8_t)st->b, (uint8_t)st->c);
+            }
+            break;
+        case OP_TRIGGER:
+            if (d && !pih_trigger(d, st->a, (uint8_t)st->b)) {
+                lacks(s, st, d, "trigger");
+            }
+            break;
+        case OP_TOUCH:
+            if (d && !pih_touch(d, 0, st->a, st->b, st->v[0], st->v[1])) {
+                lacks(s, st, d, "touchpad for that finger");
+            }
+            break;
+        case OP_ACCEL:
+        case OP_GYRO:
+            if (d && !pih_sensor(d, st->op == OP_ACCEL ? SDL_SENSOR_ACCEL : SDL_SENSOR_GYRO, st->v[0], st->v[1], st->v[2])) {
+                lacks(s, st, d, "such sensor");
             }
             break;
         case OP_AXIS:

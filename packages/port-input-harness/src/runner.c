@@ -16,6 +16,7 @@ typedef struct {
 struct PihRun {
     const PihAdapter *a;
     const PihProfiles *profiles;
+    const char *profiles_dir;
     PihMap *map;
     void *input;
     int verbose;
@@ -99,6 +100,11 @@ PihMap *pih_run_map(PihRun *r)
 const PihAdapter *pih_run_adapter(PihRun *r)
 {
     return r->a;
+}
+
+const char *pih_run_profiles_dir(PihRun *r)
+{
+    return r->profiles_dir;
 }
 
 void *pih_run_reopen(PihRun *r)
@@ -483,6 +489,7 @@ int pih_main(const PihAdapter *a, int argc, char **argv)
     }
     run.a = a;
     run.profiles = ps;
+    run.profiles_dir = profiles_dir;
     for (i = 0; i < pih_profiles_count(ps); i++) {
         const PihProfile *p = pih_profiles_get(ps, i);
 

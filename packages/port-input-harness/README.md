@@ -8,7 +8,7 @@ that controller, and the port's input layer reads it through its real code path.
 Nothing in this package knows any game. A port brings an adapter (a small C file, a map file, optionally a small
 Python file) and gets the whole suite.
 
-Version 1.0.0. Written in C (C11) with CMake, against SDL 3.2 or later. MIT licence.
+Version 2.0.0. Written in C (C11) with CMake, against SDL 3.2 or later. MIT licence.
 
 ## Install
 
@@ -21,7 +21,7 @@ This is a C library, so it is not on a package index. A project takes it at a re
 include(FetchContent)
 FetchContent_Declare(port_input_harness
   GIT_REPOSITORY https://github.com/uppercut-labs/game-kit.git
-  GIT_TAG        port-input-harness@1.0.0
+  GIT_TAG        port-input-harness@2.0.0
   GIT_SHALLOW    TRUE
   SOURCE_SUBDIR  packages/port-input-harness)
 FetchContent_MakeAvailable(port_input_harness)
@@ -69,6 +69,44 @@ each profile and some mixed pairs, in the real program, and checks that the run 
 played straight into the game (the controller was invisible), that hot-plug in the middle of a fight loses only the
 gap, that menu confirm and back behave as the port intends, and that the button prompts follow the controller family.
 
+## Which controls it can move
+
+The list is the one [pad-replay](../pad-replay/docs/format.md) records, so a port's test can press whatever a replay of it
+can hold. The self-test moves each of them from end to end on every profile and reads it back from SDL.
+
+| Control | How |
+| --- | --- |
+| buttons, D-pad, paddles, guide, touchpad click | a profile's controls: `pih_press`, `press`, `hold` |
+| both sticks | `pih_stick`, `stick <slot> left\|right x y`, and `leftstick-up`..., `rightstick-up`... as controls |
+| both analog triggers | `pih_trigger`, `trigger <slot> left\|right 0..255`, and `lefttrigger`, `righttrigger` as controls, pressed all the way |
+| wheel, pedals, throttle, a cabinet's channels | axes of a profile with `layout joystick`: `jaxis` controls, `pih_raw_axis`, `axis` |
+| coin, service and test switches | buttons of a profile with `layout joystick` |
+| touch | `pih_touch`, `touch <slot> <finger> x y` |
+| motion | `pih_sensor`, `accel`, `gyro` |
+| plugged in or not | `pih_attach`, `pih_detach`, `plug`, `unplug` |
+
+These it cannot move, because a virtual joystick is all SDL 3 offers:
+
+- **Mouse, keyboard, light gun.** They are not joysticks, and SDL has no virtual ones. A test can push SDL's own events
+  (`SDL_PushEvent` with a key or mouse event) at a port that reads events. `SDL_GetKeyboardState` and `SDL_GetMouseState` do
+  not follow such events.
+- **Trackballs.** `SDL_SetJoystickVirtualBall` takes the movement, but the opened joystick has 0 balls (SDL 3.4), so no port
+  sees it.
+- **Button pressure.** SDL has no such value for a gamepad's buttons. Where a driver gives it as extra axes, a joystick
+  profile can have them.
+- **A pad that is there but gives no sample.** SDL never reports one.
+
+## Moving from 1.0.0
+
+- The gamepad profiles have the right stick's four directions as controls, and `dinput` the other way of its axes 2 and 3. A
+  control the map does not name must do nothing, so a port that uses the right stick names `rightstick-up`, `-right`, `-down`
+  and `-left` in its map, or that check fails.
+- `pih_stick` reaches both ends: 255 is 32767, where it was 32512.
+- The DualSense, DualShock 4, Switch Pro and Steam Deck profiles have their touchpads and motion sensors, and every gamepad
+  has SDL's `misc2` to `misc6` buttons.
+- `PIH_SLOTS` is 8. A script line with a slot that does not exist is an error when the script is read, and a `hold` of a
+  control the profile lacks, or a 33rd at once, says so where it did nothing before.
+
 ## Layout
 
 ```
@@ -94,6 +132,13 @@ CMakeLists.txt         library `pih`, tests `pih-selftest` and `pih-e2e-selftest
 | `build-and-test.ps1` | Windows | PowerShell 5.1 or 7 |
 | `build-and-test.sh` | macOS, Linux | Bash or zsh |
 | `e2e/pih_e2e.py`, `selftest/e2e_selftest.py` | Windows, macOS, Linux; Python 3.8 or later, no packages | PowerShell or Bash: it only starts the port's own program |
+
+Tested at 2.0.0:
+
+| System | Toolchain | SDL3 | Result |
+| --- | --- | --- | --- |
+| macOS 27.2.1, Apple silicon | Apple clang 21.0.0, `tools/check-c.sh` | 3.4.20 | pass |
+| Windows 11 x64 | MSYS2 UCRT64 clang, `tools\check-c.ps1` | 3.4 | pass |
 
 Tested at 1.0.0:
 
@@ -138,6 +183,8 @@ control touchpad gbutton touchpad
 SDL 3.4.18 reports a Steam type for it and 3.4.16 a standard gamepad. A name the installed SDL doesn't know
 is skipped.
 
+A line `touchpad <fingers>` adds a touchpad (up to two), `sensor accel` and `sensor gyro` the motion sensors.
+
 A joystick also gives `axes`, `buttons` and `hats` counts. Controls are named, and a map refers to them by name:
 
 ```
@@ -154,7 +201,7 @@ mapping: 4 axes, 12 buttons, a hat) and `arcade` (an arcade stick with no mappin
 IDs and names, and add controls; every port then runs it.
 
 Gamepad controls are named by position (`south`, `east`, `west`, `north`, `leftshoulder`, `lefttrigger`, `back`, `start`,
-`dpup`..., `leftstick-up`..., `leftstickclick`, `touchpad`, `guide`...). A joystick's are `button0`..., `hat-up`...,
+`dpup`..., `leftstick-up`..., `rightstick-up`..., `leftstickclick`, `touchpad`, `guide`...). A joystick's are `button0`..., `hat-up`...,
 `axis0+`...
 
 ## Writing an adapter
