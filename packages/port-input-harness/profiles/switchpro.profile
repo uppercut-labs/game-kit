@@ -7,6 +7,8 @@ layout gamepad
 joytype gamepad
 gamepad_type switchpro
 family nintendo
+sensor accel
+sensor gyro
 include gamepad-standard.inc
 control home gbutton guide
 control capture gbutton misc1

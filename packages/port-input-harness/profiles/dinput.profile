@@ -13,4 +13,6 @@ include joystick-standard.inc
 control button10 jbutton 10
 control button11 jbutton 11
 control axis2+ jaxis 2 32767 0
+control axis2- jaxis 2 -32767 0
 control axis3+ jaxis 3 32767 0
+control axis3- jaxis 3 -32767 0

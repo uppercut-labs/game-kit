@@ -8,5 +8,8 @@ joytype gamepad
 gamepad_type ps4
 family playstation
 include gamepad-standard.inc
+touchpad 2
+sensor accel
+sensor gyro
 control touchpad gbutton touchpad
 control guide gbutton guide

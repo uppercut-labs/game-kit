@@ -406,13 +406,17 @@ static int16_t input_state_cb(unsigned port, unsigned device, unsigned index, un
         if (port >= H.pads.ports) {
             return 0;
         }
-        if (device == RETRO_DEVICE_ANALOG && index == RETRO_DEVICE_INDEX_ANALOG_LEFT) {
-            PadrSample keep = H.pads.pad[port];
-            int16_t v;
-            H.pads.pad[port].connected = PADR_FRESH;
-            v = lgp_pads_state(&H.pads, port, device, index, id);
-            H.pads.pad[port] = keep;
-            return v;
+        if (device == RETRO_DEVICE_ANALOG) {
+            const int16_t replayed = lgp_pads_state(&H.pads, port, device, index, id);
+            const int16_t hooked = lgp_joypad_state(H.joypad[port], device, index, id);
+            if (index != RETRO_DEVICE_INDEX_ANALOG_BUTTON) {
+                return replayed;
+            }
+            if (hooked) {
+                return replayed ? replayed : hooked;
+            }
+            /* not down: a trigger pulled short of its button, unless it is the hook that let the button go */
+            return lgp_pads_state(&H.pads, port, RETRO_DEVICE_JOYPAD, 0, id) ? 0 : replayed;
         }
         return lgp_joypad_state(H.joypad[port], device, index, id);
     }
@@ -625,7 +629,7 @@ int lgp_run(const LgpConfig *config, LgpResult *result)
     struct retro_system_info info;
     struct retro_game_info game;
     uint8_t *content = NULL;
-    unsigned frame, port, prev_tick = 0;
+    unsigned frame, prev_tick = 0;
     int code = LGP_OK, stopped = 0, have_prev_tick = 0;
     unsigned ports;
 
@@ -647,6 +651,7 @@ int lgp_run(const LgpConfig *config, LgpResult *result)
     H.log = config->log ? config->log : stderr;
     H.pixel_format = RETRO_PIXEL_FORMAT_0RGB1555; /* libretro's default until the core says otherwise */
     lgp_pads_init(&H.pads, config->map, config->map_count, ports);
+    result->input_lost = lgp_script_lost(config->script, config->map, config->map_count, H.log);
 
     if (config->record_path) {
         H.trace = padr_trace_open(config->record_path, ports, NULL);

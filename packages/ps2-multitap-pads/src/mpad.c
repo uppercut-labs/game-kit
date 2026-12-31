@@ -12,7 +12,21 @@ MpadSample mpad_neutral(uint8_t status)
     s.rx = MPAD_AXIS_CENTER;
     s.ry = MPAD_AXIS_CENTER;
     s.status = status;
+    s.mode = MPAD_MODE_NONE;
+    memset(s.pressure, 0, sizeof(s.pressure));
     return s;
+}
+
+uint8_t mpad_pressure(const MpadSample *sample, uint16_t button)
+{
+    uint8_t i;
+
+    for (i = 0; i < MPAD_PRESSURE_COUNT; i++) {
+        if (button == (uint16_t)(1u << (MPAD_PRESSURE_FIRST_BIT + i))) {
+            return sample->pressure[i];
+        }
+    }
+    return 0;
 }
 
 static uint8_t complete(const MpadOps *ops)
@@ -31,6 +45,7 @@ uint8_t mpad_init(MpadPoller *poller, const MpadOps *ops, uint8_t search_grace)
     memset(poller->slots, 0, sizeof(poller->slots));
     memset(poller->dma, 0, sizeof(poller->dma));
     memset(&poller->ops, 0, sizeof(poller->ops));
+    memset(&poller->pressure, 0, sizeof(poller->pressure));
     poller->search_grace = search_grace ? search_grace : (uint8_t)MPAD_DEFAULT_SEARCH_GRACE;
     if (!complete(ops)) {
         return 0;
@@ -54,6 +69,30 @@ uint8_t mpad_init(MpadPoller *poller, const MpadOps *ops, uint8_t search_grace)
 uint8_t mpad_is_open(const MpadPoller *poller, uint8_t endpoint)
 {
     return poller && endpoint < MPAD_ENDPOINTS && poller->slots[endpoint].opened;
+}
+
+uint8_t mpad_use_pressure(MpadPoller *poller, const MpadPressureOps *ops)
+{
+    if (!poller || (ops && (!ops->pressure_supported || !ops->pressure_enter))) {
+        return 0;
+    }
+    memset(&poller->pressure, 0, sizeof(poller->pressure));
+    if (ops) {
+        poller->pressure = *ops;
+    }
+    return 1;
+}
+
+/* Asks a stable DualShock once for its pressures. The driver applies it over the next frames. */
+static void request_pressure(MpadPoller *p, MpadSlot *pad, uint8_t port, uint8_t slot)
+{
+    if (!p->pressure.pressure_enter || pad->pressure_checked) {
+        return;
+    }
+    pad->pressure_checked = 1;
+    if (p->pressure.pressure_supported(p->ops.context, port, slot) == 1) {
+        p->pressure.pressure_enter(p->ops.context, port, slot);
+    }
 }
 
 /* Asks a digital pad to become a DualShock and stay one, when its mode table lists that. */
@@ -91,6 +130,7 @@ static MpadSample read_endpoint(MpadPoller *p, uint8_t endpoint)
     }
     if (state == MPAD_STATE_FINDING || state == MPAD_STATE_ERROR) {
         pad->mode_checked = 0;
+        pad->pressure_checked = 0;
         if (pad->occupied && ++pad->search_frames >= p->search_grace) {
             pad->occupied = 0;
         }
@@ -118,13 +158,26 @@ static MpadSample read_endpoint(MpadPoller *p, uint8_t endpoint)
         }
     }
 
+    if (type != MPAD_TYPE_DUALSHOCK) {
+        pad->pressure_checked = 0; /* its pressures went with the mode: ask again when it is back */
+    } else if (state == MPAD_STATE_STABLE) {
+        request_pressure(p, pad, port, slot);
+    }
+
     sample = mpad_neutral(MPAD_FRESH);
     sample.held = (uint16_t)~raw.buttons;
+    sample.mode = MPAD_MODE_DIGITAL;
     if (bytes >= 8 && (type == MPAD_TYPE_ANALOG || type == MPAD_TYPE_DUALSHOCK)) {
+        sample.mode = MPAD_MODE_ANALOG;
         sample.lx = raw.lx;
         sample.ly = raw.ly;
         sample.rx = raw.rx;
         sample.ry = raw.ry;
+    }
+    /* 0x79 is a DualShock whose sample is nine halfwords long: buttons, four stick bytes, twelve pressures */
+    if (bytes >= 20 && raw.mode == (MPAD_TYPE_DUALSHOCK << 4 | 9)) {
+        sample.mode = MPAD_MODE_PRESSURE;
+        memcpy(sample.pressure, raw.pressure, sizeof(sample.pressure));
     }
     return sample;
 }

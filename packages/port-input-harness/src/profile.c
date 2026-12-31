@@ -142,6 +142,18 @@ static int parse_text(PihProfile *p, char *text, const char *file, const char *d
             p->nbuttons = atoi(tok[1]);
         } else if (!strcmp(tok[0], "hats") && n == 2) {
             p->nhats = atoi(tok[1]);
+        } else if (!strcmp(tok[0], "touchpad") && n == 2) {
+            if (p->ntouchpads >= PIH_MAX_TOUCHPADS || atoi(tok[1]) < 1) {
+                return fail(err, cap, file, ln, "touchpad <fingers>, up to two of them");
+            }
+            p->fingers[p->ntouchpads++] = atoi(tok[1]);
+        } else if (!strcmp(tok[0], "sensor") && n == 2) {
+            int accel = !strcmp(tok[1], "accel");
+
+            if (p->nsensors >= PIH_MAX_SENSORS || (!accel && strcmp(tok[1], "gyro"))) {
+                return fail(err, cap, file, ln, "sensor accel or sensor gyro, each once");
+            }
+            p->sensors[p->nsensors++] = accel ? SDL_SENSOR_ACCEL : SDL_SENSOR_GYRO;
         } else if (!strcmp(tok[0], "include") && n == 2) {
             char inc[1024];
 

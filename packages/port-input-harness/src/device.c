@@ -39,6 +39,9 @@ static void rest_axes(PihDevice *d)
 PihDevice *pih_attach(const PihProfile *p)
 {
     SDL_VirtualJoystickDesc desc;
+    SDL_VirtualJoystickTouchpadDesc pads[PIH_MAX_TOUCHPADS];
+    SDL_VirtualJoystickSensorDesc sensors[PIH_MAX_SENSORS];
+    int i;
     PihDevice *d = calloc(1, sizeof(*d));
 
     if (!d) {
@@ -55,13 +58,25 @@ PihDevice *pih_attach(const PihProfile *p)
     if (p->gamepad) {
         desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
         desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
-        desc.button_mask = 0x1fffff;   /* the standard buttons, the paddles and the touchpad */
+        desc.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1;
         desc.axis_mask = (1u << SDL_GAMEPAD_AXIS_COUNT) - 1;
     } else {
         desc.naxes = (Uint16)p->naxes;
         desc.nbuttons = (Uint16)p->nbuttons;
         desc.nhats = (Uint16)p->nhats;
     }
+    memset(pads, 0, sizeof(pads));
+    for (i = 0; i < p->ntouchpads; i++) {
+        pads[i].nfingers = (Uint16)p->fingers[i];
+    }
+    for (i = 0; i < p->nsensors; i++) {
+        sensors[i].type = p->sensors[i];
+        sensors[i].rate = 0.0f;
+    }
+    desc.ntouchpads = (Uint16)p->ntouchpads;
+    desc.touchpads = p->ntouchpads ? pads : NULL;
+    desc.nsensors = (Uint16)p->nsensors;
+    desc.sensors = p->nsensors ? sensors : NULL;
     d->id = SDL_AttachVirtualJoystick(&desc);
     if (!d->id) {
         free(d);
@@ -141,12 +156,55 @@ void pih_release_all(PihDevice *d)
     }
 }
 
+/* 0, 128 and 255 to -32768, 0 and 32767: 127 steps up reach as far as 128 steps down. */
+static Sint16 stick_axis(uint8_t v)
+{
+    return (Sint16)(v < 128 ? (v - 128) * 256 : (v - 128) * 32767 / 127);
+}
+
 void pih_stick(PihDevice *d, int which, uint8_t x, uint8_t y)
 {
     int ax = d->profile->gamepad ? (which ? SDL_GAMEPAD_AXIS_RIGHTX : SDL_GAMEPAD_AXIS_LEFTX) : 2 * (which ? 1 : 0);
 
-    SDL_SetJoystickVirtualAxis(d->joy, ax, (Sint16)(x * 256 - 32768));
-    SDL_SetJoystickVirtualAxis(d->joy, ax + 1, (Sint16)(y * 256 - 32768));
+    SDL_SetJoystickVirtualAxis(d->joy, ax, stick_axis(x));
+    SDL_SetJoystickVirtualAxis(d->joy, ax + 1, stick_axis(y));
+}
+
+int pih_trigger(PihDevice *d, int which, uint8_t value)
+{
+    return d->profile->gamepad &&
+           SDL_SetJoystickVirtualAxis(d->joy, which ? SDL_GAMEPAD_AXIS_RIGHT_TRIGGER : SDL_GAMEPAD_AXIS_LEFT_TRIGGER,
+                                      (Sint16)(value * 257 - 32768));
+}
+
+int pih_touch(PihDevice *d, int touchpad, int finger, int down, float x, float y)
+{
+    const PihProfile *p = d->profile;
+
+    return touchpad >= 0 && touchpad < p->ntouchpads && finger >= 0 && finger < p->fingers[touchpad] &&
+           SDL_SetJoystickVirtualTouchpad(d->joy, touchpad, finger, down != 0, x, y, down ? 1.0f : 0.0f);
+}
+
+int pih_sensor(PihDevice *d, SDL_SensorType type, float x, float y, float z)
+{
+    const float v[3] = { x, y, z };
+    int i;
+
+    for (i = 0; i < d->profile->nsensors; i++) {
+        if (d->profile->sensors[i] == type) {
+            int sent = SDL_SendJoystickVirtualSensorData(d->joy, type, SDL_GetTicksNS(), v, 3);
+
+            /*
+             * Before 3.2.22 SDL keeps room for one waiting reading and writes the next one past it, so the reading is
+             * delivered at once.
+             */
+            if (SDL_GetVersion() < SDL_VERSIONNUM(3, 2, 22)) {
+                SDL_UpdateJoysticks();
+            }
+            return sent;
+        }
+    }
+    return 0;
 }
 
 void pih_raw_axis(PihDevice *d, int axis, int value)

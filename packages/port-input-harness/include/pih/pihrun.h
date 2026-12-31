@@ -56,6 +56,7 @@ void pih_run_pump(PihRun *run);
 uint32_t pih_run_read(PihRun *run, int player);
 PihMap *pih_run_map(PihRun *run);
 const PihAdapter *pih_run_adapter(PihRun *run);
+const char *pih_run_profiles_dir(PihRun *run); /* what --profiles gave */
 /* Another layer for a check of its own, and its end. */
 void *pih_run_reopen(PihRun *run);
 void pih_run_close(PihRun *run, void *input);

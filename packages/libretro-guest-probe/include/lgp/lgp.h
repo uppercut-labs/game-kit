@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define LGP_VERSION "1.2.1"
+#define LGP_VERSION "2.0.0"
 #define LGP_MAX_PORTS 8u
 
 /* Exit codes of lgp_run() and of the command line. */
@@ -58,7 +58,7 @@ int lgp_glob_match(const char *pattern, const char *text);
 typedef struct LgpButtonMap {
     unsigned retro_id; /* RETRO_DEVICE_ID_JOYPAD_*: 0 b, 1 y, 2 select, 3 start, 4 up, 5 down, 6 left, 7 right, 8 a, 9 x,
                           10 l, 11 r, 12 l2, 13 r2, 14 l3, 15 r3 */
-    uint16_t mask;     /* the button is down when any of these bits is set */
+    uint32_t mask;     /* the button is down when any of these bits is set */
 } LgpButtonMap;
 
 #define LGP_MAX_MAP 16u
@@ -70,7 +70,9 @@ int lgp_button_id(const char *name);
 int lgp_map_parse(const char *text, LgpButtonMap *entry);
 
 /* What the core sees from each port. Fill `pad[port]` before each retro_input_poll; lgp_pads_state answers
- * retro_input_state. A port that is not connected reads as all zeros. The left analog stick is (axis - 128) * 256. */
+ * retro_input_state. A port that is not connected reads as all zeros. Both analog sticks are (axis - 128) * 256. The
+ * analog buttons (RETRO_DEVICE_INDEX_ANALOG_BUTTON) run from 0 to 0x7fff: L2 and R2 give the pad's analog triggers, every
+ * button the pressure of the bits mapped to it, and a button that is down on a pad with neither reads fully pressed. */
 typedef struct LgpPads {
     LgpButtonMap map[LGP_MAX_MAP];
     unsigned map_count;
@@ -80,6 +82,11 @@ typedef struct LgpPads {
 
 void lgp_pads_init(LgpPads *pads, const LgpButtonMap *map, size_t map_count, unsigned ports);
 int16_t lgp_pads_state(const LgpPads *pads, unsigned port, unsigned device, unsigned index, unsigned id);
+
+/* A libretro joypad has no motion, mouse, keys and so on, and gets no bit the map leaves out. Write one line to `out` (may
+ * be NULL) for each control the replay uses that does not reach the core, "INPUT_LOST motion" or "INPUT_LOST held=0x10000",
+ * and return how many there are. lgp_run does this with its log. */
+unsigned lgp_script_lost(const PadrScript *script, const LgpButtonMap *map, size_t map_count, FILE *out);
 
 /* ---- the memory probe ------------------------------------------------------------------------------------------ */
 
@@ -207,8 +214,9 @@ typedef struct LgpFrameInfo {
 /* What the hook decides for the next retro_run. */
 typedef struct LgpFrameControl {
     /* Each port's buttons, one bit per RETRO_DEVICE_ID_JOYPAD_* id (bit 3 Start, bit 13 R2). Filled before the call with
-     * what the replay would give (through the button map), or zero with no replay. A pressed L2 or R2 also reads as a
-     * fully pressed analog trigger (see lgp_joypad_state). The left stick still comes from the replay. */
+     * what the replay would give (through the button map), or zero with no replay. A button pressed here also reads as a
+     * fully pressed analog button, unless the replay has a pressure for it, and one let go here as 0. Both sticks, and the
+     * analog triggers the hook does not touch, still come from the replay. */
     uint16_t joypad[LGP_MAX_PORTS];
     /* Write the next run's video and audio to the capture outputs. Filled with the current state: capture starts by
      * itself the first time the guest is ready (when an output is set) and ends after capture_max_frames frames. */
@@ -275,6 +283,9 @@ typedef struct LgpResult {
     /* added in 1.2.0 */
     unsigned ports_declared;   /* the ports the core declared with RETRO_ENVIRONMENT_SET_CONTROLLER_INFO (0: none) */
     unsigned ports_set;        /* the ports given a device after the game loaded: joypads, then RETRO_DEVICE_NONE */
+
+    /* added in 2.0.0 */
+    unsigned input_lost;       /* the controls the replay uses that a joypad does not have (lgp_script_lost) */
 } LgpResult;
 
 void lgp_config_defaults(LgpConfig *config);

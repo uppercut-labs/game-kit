@@ -133,6 +133,32 @@ static void test_scripted_run(void)
         padr_free(rec);
     }
 
+    /* a replay with the right stick, half a trigger and a control a joypad lacks: the core reads the first two, the
+     * recording holds them, and the log names the third */
+    {
+        FILE *f = fopen(path_of("sticks.input"), "wb");
+        char replay_path[1200], record_path[1200];
+        char *sticks[] = {"--map", "start=0x0008", "--replay", replay_path, "--tick", "0x8c000100:4", "--address-mask",
+                          "0x00ffffff", "--watch", "rx=0x8c00015c", "--watch", "ry=0x8c000160", "--watch", "r2=0x8c000154",
+                          "--expect", "rx=0", "--expect", "ry=0xff00", "--expect", "r2=0xc0c0", "--record", record_path,
+                          "--max-frames", "40"};
+        CHECK(f && fputs("0 0 00000000 128 128 128 128 0 0 1\n20 0 00000000 128 128 0 255 0 129 1 motion=1,0,0,0,0,0\n", f) >= 0 &&
+                  fclose(f) == 0,
+              "a replay to play");
+        snprintf(replay_path, sizeof(replay_path), "%s", path_of("sticks.input"));
+        snprintf(record_path, sizeof(record_path), "%s", path_of("sticks-record.input"));
+        remove(record_path);
+        code = setup_from(&s, log, (int)(sizeof(sticks) / sizeof(sticks[0])), sticks);
+        code = code == LGP_OK ? lgp_run(&s.config, &r) : code;
+        CHECK(code == LGP_OK && r.expectations_met, "the core read the right stick and the trigger (%d)", code);
+        CHECK(r.input_lost == 1 && log_has(log, "INPUT_LOST motion"), "and the motion is a named loss");
+        lgp_setup_free(&s);
+        rec = padr_load_file(record_path, NULL, NULL);
+        padr_sample(rec, 25, out, 8);
+        CHECK(rec && out[0].rx == 0 && out[0].ry == 255 && out[0].rt == 129, "the recording holds them");
+        padr_free(rec);
+    }
+
     /* an existing record file is never overwritten */
     code = setup_from(&s, log, n, extra);
     code = code == LGP_OK ? lgp_run(&s.config, &r) : code;

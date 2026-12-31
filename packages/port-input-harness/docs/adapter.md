@@ -33,7 +33,8 @@ return pih_main(&a, argc, argv);   /* --profiles <dir> --map <file> [--only a,b]
 
 Rules specific to the port go in `a.extra` (called for each profile) and `a.extra_all` (called once), which add rows with
 `pih_check(run, profile, "what", ok, "why it failed %d", x)`. They use the library: `pih_attach`, `pih_press`,
-`pih_hold`, `pih_stick`, `pih_raw_axis`, `pih_rumble_last`. `selftest/selftest.c` is a complete adapter in 170 lines.
+`pih_hold`, `pih_stick`, `pih_trigger`, `pih_raw_axis`, `pih_touch`, `pih_sensor`, `pih_rumble_last`. `selftest/selftest.c`
+is a complete adapter, with checks of its own in `every_control`.
 
 A port whose input layer counts real controllers needs a switch that leaves them out for the test, so a pad plugged
 into the test machine can't join the run.
@@ -64,7 +65,10 @@ The library has its own small script format for sequences that need no game:
 plug 0 dualsense
 wait 1
 hold 0 south 3          # pressed for 3 frames
-stick 0 left 255 128    # bytes, 0x80 centred
+stick 0 left 255 128    # bytes, 0x80 centred; `right` for the other one
+trigger 0 right 128     # a byte, half way
+touch 0 0 0.5 0.25      # finger 0 on the touchpad; `touch 0 0 up` lifts it
+gyro 0 0 1.5 0          # rad/s, held until the next line; accel is m/s2
 unplug 0
 ```
 

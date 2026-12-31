@@ -1,4 +1,4 @@
-/* ps2-multitap-pads: a poller for up to eight PlayStation 2 controllers through two multitaps. Part of ps2-multitap-pads 1.1.0 (MIT). */
+/* ps2-multitap-pads: a poller for up to eight PlayStation 2 controllers through two multitaps. Part of ps2-multitap-pads 1.2.0 (MIT). */
 #ifndef MPAD_H
 #define MPAD_H
 
@@ -6,7 +6,7 @@
 
 #include "mpad/sample.h" /* MpadSample, the button bits and statuses */
 
-#define MPAD_VERSION "1.1.0"
+#define MPAD_VERSION "1.2.0"
 
 /* 64-byte alignment for the driver's buffers (C99 has no standard spelling). */
 #if defined(_MSC_VER)
@@ -49,6 +49,7 @@ typedef struct MpadRaw {
     uint8_t ly;
     uint8_t rx;
     uint8_t ry;
+    uint8_t pressure[MPAD_PRESSURE_COUNT]; /* in the order of MpadSample.pressure; used when `mode` is 0x79 */
 } MpadRaw;
 
 /*
@@ -68,11 +69,18 @@ typedef struct MpadOps {
     uint8_t (*set_dualshock_locked)(void *context, uint8_t port, uint8_t slot); /* 1 when the request was accepted */
 } MpadOps;
 
+/* The two calls pressure needs, apart from MpadOps so that a table without them stays whole. They get MpadOps.context. */
+typedef struct MpadPressureOps {
+    uint8_t (*pressure_supported)(void *context, uint8_t port, uint8_t slot); /* 1 when the pad has pressure buttons */
+    uint8_t (*pressure_enter)(void *context, uint8_t port, uint8_t slot); /* 1 when the request was accepted */
+} MpadPressureOps;
+
 typedef struct MpadSlot {
     uint8_t opened;
     uint8_t mode_checked;
     uint8_t occupied;
     uint8_t search_frames;
+    uint8_t pressure_checked;
 } MpadSlot;
 
 /*
@@ -84,6 +92,7 @@ typedef MPAD_ALIGN64_BEFORE struct MpadPoller {
     MpadSlot slots[MPAD_ENDPOINTS];
     MpadOps ops;
     uint8_t search_grace;
+    MpadPressureOps pressure; /* both NULL unless mpad_use_pressure was called */
 } MpadPoller;
 
 /*
@@ -95,6 +104,18 @@ typedef MPAD_ALIGN64_BEFORE struct MpadPoller {
  */
 uint8_t mpad_init(MpadPoller *poller, const MpadOps *ops, uint8_t search_grace);
 uint8_t mpad_is_open(const MpadPoller *poller, uint8_t endpoint);
+
+/*
+ * Ask every DualShock 2 for its button pressures from now on. Call it after mpad_init, which turns it off. Each pad is
+ * asked once per plug-in, when it reads as a DualShock and is stable; its samples then have MPAD_MODE_PRESSURE and
+ * `pressure`. A pad without pressure buttons, or that refuses, goes on as before with every pressure 0. A poller this was
+ * not called for makes the same driver calls and gives the same buttons, sticks and statuses as in 1.1.0.
+ * Returns 1, or 0 for no poller or a table with a missing function; NULL `ops` stops asking pads that come later.
+ */
+uint8_t mpad_use_pressure(MpadPoller *poller, const MpadPressureOps *ops);
+
+/* How hard one button (an MPAD_* bit) is pressed, 0..255. 0 for a button or a pad with no pressure. */
+uint8_t mpad_pressure(const MpadSample *sample, uint16_t button);
 
 /* One frame: fills `out` with a sample for each of the eight endpoints (index = endpoint number). */
 void mpad_poll(MpadPoller *poller, MpadSample out[MPAD_ENDPOINTS]);

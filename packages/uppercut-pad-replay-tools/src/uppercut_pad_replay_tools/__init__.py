@@ -1,26 +1,43 @@
-"""Build and check controller replay files and capture scripts for game ports, and export a replay as a Dolphin DTM."""
+"""Build, check and convert controller replay files and capture scripts for game ports, and export a replay as a Dolphin DTM."""
 
-from ._buttons import ButtonTable
+from ._buttons import DEFAULT_BUTTONS, ButtonTable
 from ._capture import CaptureError, CaptureScript
-from ._dtm import DtmBuilder, DtmError, GCButton, dtm_header, gc_pad, replay_to_dtm
-from ._replay import (
+from ._controls import (
+    CONTROLS,
     DEFAULT_MAX_EVENTS,
     DEFAULT_SLOTS,
-    HEADER,
+    KINDS,
+    MAX_LINE,
     MAX_SLOTS,
     NEUTRAL,
-    Event,
+    Axis,
+    Button,
+    Control,
+    Switch,
+)
+from ._dtm import DtmBuilder, DtmError, GCButton, dtm_header, gc_pad, replay_to_dtm
+from ._event import Event, ReplayError, get_control
+from ._replay import (
+    HEADER,
+    PadTrack,
     Replay,
-    ReplayError,
+    controls_used,
+    convert_replay,
+    iter_state,
     parse_replay,
     read_replay,
 )
 from .cli import main
 
 __all__ = [
+    "Axis",
+    "Button",
     "ButtonTable",
+    "CONTROLS",
     "CaptureError",
     "CaptureScript",
+    "Control",
+    "DEFAULT_BUTTONS",
     "DEFAULT_MAX_EVENTS",
     "DEFAULT_SLOTS",
     "DtmBuilder",
@@ -28,15 +45,23 @@ __all__ = [
     "Event",
     "GCButton",
     "HEADER",
+    "KINDS",
+    "MAX_LINE",
     "MAX_SLOTS",
     "NEUTRAL",
+    "PadTrack",
     "Replay",
     "ReplayError",
+    "Switch",
+    "controls_used",
+    "convert_replay",
     "dtm_header",
     "gc_pad",
+    "get_control",
+    "iter_state",
     "main",
     "parse_replay",
     "read_replay",
     "replay_to_dtm",
 ]
-__version__ = "1.0.0"
+__version__ = "2.0.0"

@@ -7,6 +7,10 @@ layout gamepad
 joytype gamepad
 gamepad_type steam standard
 family steam
+touchpad 1
+touchpad 1
+sensor accel
+sensor gyro
 include gamepad-standard.inc
 control l4 gbutton paddle2
 control r4 gbutton paddle1

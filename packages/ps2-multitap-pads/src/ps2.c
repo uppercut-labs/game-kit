@@ -63,6 +63,19 @@ static uint8_t g_pad_read(void *context, uint8_t port, uint8_t slot, MpadRaw *ou
     out->ly = status.ljoy_v;
     out->rx = status.rjoy_h;
     out->ry = status.rjoy_v;
+    /* the poller's order is by button bit, the driver's is its own */
+    out->pressure[0] = status.up_p;
+    out->pressure[1] = status.right_p;
+    out->pressure[2] = status.down_p;
+    out->pressure[3] = status.left_p;
+    out->pressure[4] = status.l2_p;
+    out->pressure[5] = status.r2_p;
+    out->pressure[6] = status.l1_p;
+    out->pressure[7] = status.r1_p;
+    out->pressure[8] = status.triangle_p;
+    out->pressure[9] = status.circle_p;
+    out->pressure[10] = status.cross_p;
+    out->pressure[11] = status.square_p;
     return bytes;
 }
 
@@ -82,6 +95,26 @@ static uint8_t g_set_dualshock_locked(void *context, uint8_t port, uint8_t slot)
 {
     (void)context;
     return padSetMainMode(port, slot, PAD_MMODE_DUALSHOCK, PAD_MMODE_LOCK) == 1;
+}
+
+static uint8_t g_pressure_supported(void *context, uint8_t port, uint8_t slot)
+{
+    (void)context;
+    return padInfoPressMode(port, slot) == 1;
+}
+
+static uint8_t g_pressure_enter(void *context, uint8_t port, uint8_t slot)
+{
+    (void)context;
+    return padEnterPressMode(port, slot) == 1;
+}
+
+uint8_t mpad_ps2_use_pressure(MpadPoller *poller)
+{
+    MpadPressureOps ops;
+    ops.pressure_supported = g_pressure_supported;
+    ops.pressure_enter = g_pressure_enter;
+    return mpad_use_pressure(poller, &ops);
 }
 
 MpadOps mpad_ps2_ops(void)

@@ -42,7 +42,7 @@ def test_non_default_slot_adds_a_suffix():
 
 
 def test_connection_refused_is_a_connection_error():
-    client = PineClient.tcp(port=free_port(), timeout=0.5)
+    client = PineClient.tcp(port=free_port(), timeout=5)  # Windows takes two seconds to refuse
     with pytest.raises(PineConnectionError, match="cannot talk to PCSX2 PINE at 127.0.0.1"):
         client.status()
     with pytest.raises(OSError):  # callers that catch OSError keep working

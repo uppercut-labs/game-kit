@@ -1,9 +1,15 @@
-/* pad-replay: the recorder. It writes the same six-field format the reader takes. */
+/* pad-replay: the recorder. It writes the ten-field format the reader takes. */
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "padr/padr.h"
+
+/* What was last written for each slot, once for the frames and once for the boot polls. */
+typedef struct Written {
+    PadrSample *last;
+    unsigned char *seen;
+} Written;
 
 struct PadrTrace {
     FILE *file;
@@ -11,14 +17,29 @@ struct PadrTrace {
     unsigned flush_every;
     unsigned records;
     int failed;
-    PadrSample *last;
-    unsigned char *seen;
+    Written frames, boot;
 };
+
+static int written_ready(Written *w, unsigned slots)
+{
+    w->last = (PadrSample *)calloc(slots, sizeof(PadrSample));
+    w->seen = (unsigned char *)calloc(slots, 1);
+    return w->last && w->seen;
+}
+
+static void trace_free(PadrTrace *t)
+{
+    free(t->frames.last);
+    free(t->frames.seen);
+    free(t->boot.last);
+    free(t->boot.seen);
+    free(t);
+}
 
 PadrTrace *padr_trace_open(const char *path, unsigned slots, const PadrTraceOptions *opt)
 {
     PadrTrace *t;
-    int error;
+    int error = ENOMEM;
 
     if (!path || slots == 0 || slots > PADR_MAX_SLOTS) {
         errno = EINVAL;
@@ -30,22 +51,23 @@ PadrTrace *padr_trace_open(const char *path, unsigned slots, const PadrTraceOpti
     }
     t->slots = slots;
     t->flush_every = opt && opt->flush_every ? opt->flush_every : 60u;
-    t->last = (PadrSample *)calloc(slots, sizeof(PadrSample));
-    t->seen = (unsigned char *)calloc(slots, 1);
-    /* "x" is C11's exclusive create: it fails with EEXIST instead of overwriting an earlier trace. */
-    t->file = t->last && t->seen ? fopen(path, "wx") : NULL;
+    if (written_ready(&t->frames, slots) && written_ready(&t->boot, slots)) {
+        /* "x" is C11's exclusive create: it fails with EEXIST instead of overwriting an earlier trace. "b" keeps the line
+         * break one byte on Windows, so a trace is the same file everywhere. */
+        t->file = fopen(path, "wbx");
+        error = errno;
+    }
     if (!t->file) {
-        error = t->last && t->seen ? errno : ENOMEM;
-        free(t->last);
-        free(t->seen);
-        free(t);
+        trace_free(t);
         errno = error;
         return NULL;
     }
     return t;
 }
 
-int padr_trace_sample(PadrTrace *t, unsigned frame, const PadrSample *samples, unsigned count)
+typedef size_t (*FormatLine)(char *buf, size_t cap, unsigned frame, unsigned slot, const PadrSample *sample);
+
+static int record(PadrTrace *t, Written *w, FormatLine format, unsigned frame, const PadrSample *samples, unsigned count)
 {
     unsigned i;
 
@@ -58,33 +80,40 @@ int padr_trace_sample(PadrTrace *t, unsigned frame, const PadrSample *samples, u
         return 0;
     }
     for (i = 0; i < count; ++i) {
-        PadrSample in = samples[i];
-        const PadrSample *old = &t->last[i];
+        char line[PADR_LINE_BUFFER];
+        size_t n;
 
-        if (in.connected == PADR_UNREADABLE) {
+        if (w->seen[i] && padr_same(&samples[i], &w->last[i])) {
             continue;
         }
-        if (in.connected != PADR_FRESH) {
-            in = padr_neutral(PADR_ABSENT);
+        n = format(line, sizeof(line), frame, i, &samples[i]);
+        if (n == 0) {
+            errno = EINVAL; /* the buffer fits every valid sample */
         }
-        if (!t->seen[i] || in.buttons != old->buttons || in.lx != old->lx || in.ly != old->ly ||
-            in.connected != old->connected) {
-            char line[64];
-            size_t n = padr_format_event(line, sizeof(line), frame, i, &in);
-            if (n == 0 || fwrite(line, 1, n, t->file) != n) {
-                t->failed = 1;
-                return 0;
-            }
-            t->last[i] = in;
-            t->seen[i] = 1;
-            t->records++;
+        if (n == 0 || fwrite(line, 1, n, t->file) != n) {
+            t->failed = 1;
+            return 0;
         }
+        w->last[i] = samples[i];
+        memset(w->last[i].mouse, 0, sizeof(w->last[i].mouse)); /* movement is over after its frame, so any more is news */
+        w->seen[i] = 1;
+        t->records++;
     }
     if (frame % t->flush_every == 0 && fflush(t->file) != 0) {
         t->failed = 1;
         return 0;
     }
     return 1;
+}
+
+int padr_trace_sample(PadrTrace *t, unsigned frame, const PadrSample *samples, unsigned count)
+{
+    return record(t, t ? &t->frames : NULL, padr_format_event, frame, samples, count);
+}
+
+int padr_trace_boot(PadrTrace *t, unsigned poll, const PadrSample *samples, unsigned count)
+{
+    return record(t, t ? &t->boot : NULL, padr_format_boot, poll, samples, count);
 }
 
 unsigned padr_trace_records(const PadrTrace *t)
@@ -98,10 +127,7 @@ int padr_trace_close(PadrTrace *t)
     if (!t) {
         return 1;
     }
-    ok = t->file ? fclose(t->file) == 0 : 1;
-    ok = ok && !t->failed;
-    free(t->last);
-    free(t->seen);
-    free(t);
+    ok = fclose(t->file) == 0 && !t->failed;
+    trace_free(t);
     return ok;
 }

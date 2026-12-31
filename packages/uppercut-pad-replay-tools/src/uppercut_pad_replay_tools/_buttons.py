@@ -1,8 +1,10 @@
-"""Names for a port's button bits, for scenario scripts and logs. The table is the caller's: there is no default."""
+"""Names for button bits, for scenario scripts and logs: a table of the port's own, or DEFAULT_BUTTONS."""
 
 from __future__ import annotations
 
 from typing import Mapping
+
+from ._controls import Button
 
 
 class ButtonTable:
@@ -13,8 +15,8 @@ class ButtonTable:
         for name, mask in names.items():
             if not name or "+" in name or name.lower() == "none" or not name.strip() == name:
                 raise ValueError(f"not a usable button name: {name!r}")
-            if not isinstance(mask, int) or isinstance(mask, bool) or not 0 < mask <= 0xFFFF:
-                raise ValueError(f"the mask of {name!r} must be a 16 bit number above 0, got {mask!r}")
+            if not isinstance(mask, int) or isinstance(mask, bool) or not 0 < mask <= 0xFFFFFFFF:
+                raise ValueError(f"the mask of {name!r} must be a 32 bit number above 0, got {mask!r}")
             if name.lower() in self._by_name:
                 raise ValueError(f"two names that differ only in case: {name!r}")
             self._by_name[name.lower()] = mask
@@ -32,7 +34,7 @@ class ButtonTable:
                     value = int(word, 16)
                 except ValueError:
                     raise KeyError(word) from None
-                if value > 0xFFFF:
+                if value > 0xFFFFFFFF:
                     raise KeyError(word)
                 total |= value
             elif word.lower() in self._by_name:
@@ -55,3 +57,9 @@ class ButtonTable:
         if rest:
             parts.append(f"0x{rest:x}")
         return "+".join(parts)
+
+
+# The default bits under the names pad-replay's padr_default_buttons has: "Up", "South", "LeftShoulder", "Up2".
+DEFAULT_BUTTONS = ButtonTable(
+    {name.title().replace("_", ""): int(button) for name, button in Button.__members__.items()}
+)

@@ -30,8 +30,9 @@ int main(void)
 
     CHECK(lgp_map_parse("start=0x0008", &entry) && entry.retro_id == 3 && entry.mask == 8, "start=0x0008");
     CHECK(lgp_map_parse("b=16384", &entry) && entry.retro_id == 0 && entry.mask == 0x4000, "decimal");
+    CHECK(lgp_map_parse("l3=0x80010000", &entry) && entry.mask == 0x80010000u, "bits past 16");
     CHECK(!lgp_map_parse("start", &entry) && !lgp_map_parse("start=", &entry) && !lgp_map_parse("=8", &entry) &&
-              !lgp_map_parse("nope=8", &entry) && !lgp_map_parse("start=0", &entry) && !lgp_map_parse("start=0x10000", &entry) &&
+              !lgp_map_parse("nope=8", &entry) && !lgp_map_parse("start=0", &entry) && !lgp_map_parse("start=0x100000000", &entry) && !lgp_map_parse("start=-1", &entry) &&
               !lgp_map_parse("start=8x", &entry) && !lgp_map_parse(NULL, &entry),
           "bad map entries");
 
@@ -44,9 +45,7 @@ int main(void)
     lgp_pads_init(&pads, map, 3, 2);
 
     CHECK(lgp_pads_state(&pads, 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START) == 0, "an absent pad reads zero");
-    pads.pad[0].connected = PADR_FRESH;
-    pads.pad[0].lx = 128;
-    pads.pad[0].ly = 128;
+    pads.pad[0] = padr_neutral(PADR_FRESH);
     pads.pad[0].buttons = 0x0008 | 0x0100;
     CHECK(lgp_pads_state(&pads, 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START) == 1, "start is down");
     CHECK(lgp_pads_state(&pads, 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B) == 0, "b is not");
@@ -70,7 +69,56 @@ int main(void)
     CHECK(lgp_pads_state(&pads, 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X) == 0,
           "stick at rest");
     CHECK(lgp_pads_state(&pads, 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X) == 0,
-          "no right stick");
+          "the right stick at rest");
+    pads.pad[0].rx = 0;
+    pads.pad[0].ry = 255;
+    CHECK(lgp_pads_state(&pads, 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X) == -32768 &&
+              lgp_pads_state(&pads, 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y) ==
+                  127 * 256,
+          "the right stick held left and down");
+
+    /* the analog buttons: the triggers, a pressure, and a button that is only down */
+    CHECK(RETRO_DEVICE_INDEX_ANALOG_BUTTON == 2 && RETRO_DEVICE_INDEX_ANALOG_RIGHT == 1, "the index numbers");
+    pads.pad[0] = padr_neutral(PADR_FRESH);
+    pads.pad[0].lt = 255;
+    pads.pad[0].rt = 1;
+    pads.pad[0].buttons = 0x0008;
+    pads.pad[0].press[14] = 51; /* bit 14 is b, not held far enough to be down */
+#define ANALOG_BUTTON(id) lgp_pads_state(&pads, 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_BUTTON, id)
+    CHECK(ANALOG_BUTTON(RETRO_DEVICE_ID_JOYPAD_L2) == 0x7fff && ANALOG_BUTTON(RETRO_DEVICE_ID_JOYPAD_R2) == 0x7fff / 255,
+          "both triggers");
+    CHECK(ANALOG_BUTTON(RETRO_DEVICE_ID_JOYPAD_B) == 51 * 0x7fff / 255, "a pressure");
+    CHECK(ANALOG_BUTTON(RETRO_DEVICE_ID_JOYPAD_START) == 0x7fff && ANALOG_BUTTON(RETRO_DEVICE_ID_JOYPAD_LEFT) == 0,
+          "a button with no pressure is all or nothing");
+
+    /* what a joypad does not have is named */
+    {
+        static const char carried[] = "0 0 00004008 0 1 2 3 4 5 1 press=00000000000000000000000000000900\n";
+        static const char lost[] = "boot 0 0 00000000 128 128 128 128 0 0 1\n"
+                                   "0 0 00010008 128 128 128 128 0 0 1 kind=wheel read=unreadable axes=1 motion=0,0,0,0,0,1 "
+                                   "aim=0,0 mouse=1,0,0 touch=0,0 keys=04 switch=1\n";
+        PadrScript *s = padr_load_text(carried, sizeof(carried) - 1, NULL, NULL);
+        FILE *out = tmpfile();
+        char text[512];
+        size_t n;
+        CHECK(s && lgp_script_lost(s, map, 3, NULL) == 0, "both sticks, triggers, pressure and mapped buttons go over");
+        padr_free(s);
+        s = padr_load_text(lost, sizeof(lost) - 1, NULL, NULL);
+        CHECK(s && out && lgp_script_lost(s, map, 3, out) == 11, "eleven losses");
+        if (out) {
+            rewind(out);
+            n = fread(text, 1, sizeof(text) - 1, out);
+            text[n] = '\0';
+            CHECK(strcmp(text, "INPUT_LOST held=0x10000\nINPUT_LOST read\nINPUT_LOST kind\nINPUT_LOST axes\nINPUT_LOST motion\n"
+                               "INPUT_LOST aim\nINPUT_LOST mouse\nINPUT_LOST touch\nINPUT_LOST keys\nINPUT_LOST switch\n"
+                               "INPUT_LOST boot\n") == 0,
+                  "each by name: %s", text);
+            fclose(out);
+        }
+        padr_free(s);
+        CHECK(lgp_script_lost(NULL, map, 3, NULL) == 0, "no replay, no loss");
+    }
+    pads.pad[0] = padr_neutral(PADR_FRESH);
 
     /* a script plays through the bridge, tick by tick */
     {

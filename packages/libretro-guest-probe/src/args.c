@@ -17,6 +17,8 @@ const char *lgp_usage(void)
            "  --replay FILE          play a pad-replay file: slot N feeds port N (frames are the guest tick with --tick,\n"
            "                         else the host frame)\n"
            "  --tap TICK:MASK[:HOLD] press MASK on port 0 at TICK for HOLD ticks (default 15); repeatable, not with --replay\n"
+           "                         both sticks, the triggers and pressures go over too; INPUT_LOST lines in the log name\n"
+           "                         what a joypad does not have\n"
            "  --map NAME=MASK        which bit of the replay's buttons is a libretro joypad button (b y select start up\n"
            "                         down left right a x l r l2 r2 l3 r3); repeatable; needed for --replay and --tap\n"
            "  --map-file FILE        the same, one NAME=MASK per line, # comments\n"
@@ -155,13 +157,13 @@ static int taps_to_script(LgpSetup *s, Tap *taps, size_t count, FILE *err)
         }
         ev[k] = v;
     }
-    text = (char *)malloc(n * 40 + 1);
+    text = (char *)malloc(n * 48 + 1);
     if (!text) {
         free(ev);
         return bad(err, "out of memory", "--tap");
     }
     for (i = 0; i < n; ++i) {
-        used += (size_t)sprintf(text + used, "%lu 0 %04lx 128 128 1\n", (unsigned long)ev[i].tick,
+        used += (size_t)sprintf(text + used, "%lu 0 %08lx 128 128 128 128 0 0 1\n", (unsigned long)ev[i].tick,
                                 (unsigned long)ev[i].mask);
     }
     s->script = padr_load_text(text, used, NULL, &perr);

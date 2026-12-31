@@ -34,6 +34,9 @@ typedef struct Fake {
     int mode_list[MPAD_ENDPOINTS][4];
     uint8_t set_result[MPAD_ENDPOINTS];
     int set_calls[MPAD_ENDPOINTS];
+    uint8_t pressure_supported[MPAD_ENDPOINTS];
+    int pressure_asks[MPAD_ENDPOINTS];
+    int pressure_enters[MPAD_ENDPOINTS];
     int reads[MPAD_ENDPOINTS];
     int bad_port_or_slot;
 } Fake;
@@ -97,6 +100,22 @@ static uint8_t fk_set(void *c, uint8_t port, uint8_t slot)
     f->set_calls[e]++;
     return f->set_result[e];
 }
+
+static uint8_t fk_pressure_supported(void *c, uint8_t port, uint8_t slot)
+{
+    Fake *f = c;
+    int e = endpoint_of(f, port, slot);
+    f->pressure_asks[e]++;
+    return f->pressure_supported[e];
+}
+static uint8_t fk_pressure_enter(void *c, uint8_t port, uint8_t slot)
+{
+    Fake *f = c;
+    f->pressure_enters[endpoint_of(f, port, slot)]++;
+    return 1;
+}
+
+static const MpadPressureOps fake_pressure = { fk_pressure_supported, fk_pressure_enter };
 
 static MpadOps fake_ops(Fake *f)
 {
@@ -472,6 +491,94 @@ static void test_mode_request(void)
     CHECK(f.set_calls[0] == 2, "a pad found again is asked again (%d)", f.set_calls[0]);
 }
 
+/* a DualShock 2 that sends its pressures: 1 for Up, 2 for Right and so on to 12 for Square */
+static void plug_pressure(Fake *f, int e, uint16_t pressed)
+{
+    uint8_t i;
+    plug(f, e, MPAD_TYPE_DUALSHOCK, pressed, 20, 1, 2);
+    f->raw[e].mode = 0x79;
+    for (i = 0; i < MPAD_PRESSURE_COUNT; i++) {
+        f->raw[e].pressure[i] = (uint8_t)(i + 1);
+    }
+}
+
+static void test_pressure(void)
+{
+    static const uint8_t none[MPAD_PRESSURE_COUNT];
+    MpadPressureOps half = { fk_pressure_supported, NULL };
+    Fake f;
+    MpadSample s;
+    int e;
+
+    /* not asked for: no new call to the driver, whatever the pad can do */
+    fake_reset(&f);
+    start(&f, 0);
+    f.pressure_supported[0] = 1;
+    plug(&f, 0, MPAD_TYPE_DUALSHOCK, MPAD_X, 8, 1, 2);
+    f.raw[0].pressure[10] = 99; /* bytes past the end of an 8 byte sample */
+    s = one(0);
+    CHECK(s.status == MPAD_FRESH && s.held == MPAD_X && s.mode == MPAD_MODE_ANALOG &&
+              memcmp(s.pressure, none, sizeof(none)) == 0,
+          "a pad with no pressure reads rest: mode %u, X %u", s.mode, mpad_pressure(&s, MPAD_X));
+    CHECK(f.pressure_asks[0] == 0 && f.pressure_enters[0] == 0, "a caller that does not ask changes nothing");
+
+    /* asked for: once, when the pad is a stable DualShock; the sample at hand is still good */
+    CHECK(!mpad_use_pressure(NULL, &fake_pressure) && !mpad_use_pressure(&poller, &half), "bad arguments");
+    CHECK(mpad_use_pressure(&poller, &fake_pressure), "turned on");
+    f.state[0] = MPAD_STATE_FINDING_CTP;
+    one(0);
+    CHECK(f.pressure_asks[0] == 0, "not while the pad is still being found");
+    f.state[0] = MPAD_STATE_STABLE;
+    s = one(0);
+    CHECK(s.status == MPAD_FRESH && s.held == MPAD_X && f.pressure_enters[0] == 1, "asked, and the frame reads on");
+    f.state[0] = MPAD_STATE_BUSY;
+    CHECK(one(0).status == MPAD_UNREADABLE, "the driver applies it");
+    plug_pressure(&f, 0, MPAD_X | MPAD_SELECT);
+    s = one(0);
+    CHECK(s.mode == MPAD_MODE_PRESSURE && s.lx == 1 && s.ly == 2 && s.held == (MPAD_X | MPAD_SELECT), "pressure mode");
+    CHECK(mpad_pressure(&s, MPAD_UP) == 1 && mpad_pressure(&s, MPAD_L2) == 5 && mpad_pressure(&s, MPAD_X) == 11 &&
+              mpad_pressure(&s, MPAD_SQUARE) == 12 && mpad_pressure(&s, MPAD_SELECT) == 0 && mpad_pressure(&s, 0) == 0,
+          "each button its own pressure");
+    CHECK(f.pressure_asks[0] == 1 && f.pressure_enters[0] == 1, "one request per plug-in");
+
+    /* unplugged and back, lost and found, digital and back: asked again */
+    f.state[0] = MPAD_STATE_DISCONNECTED;
+    s = one(0);
+    CHECK(s.mode == MPAD_MODE_NONE && memcmp(s.pressure, none, sizeof(none)) == 0, "an absent pad has no pressure");
+    plug(&f, 0, MPAD_TYPE_DUALSHOCK, 0, 8, 1, 2);
+    one(0);
+    f.state[0] = MPAD_STATE_FINDING;
+    one(0);
+    f.state[0] = MPAD_STATE_STABLE;
+    one(0);
+    plug(&f, 0, MPAD_TYPE_DIGITAL, 0, 4, 1, 2);
+    CHECK(one(0).mode == MPAD_MODE_DIGITAL, "digital");
+    plug(&f, 0, MPAD_TYPE_DUALSHOCK, 0, 8, 1, 2);
+    one(0);
+    CHECK(f.pressure_enters[0] == 4, "asked after each, %d times", f.pressure_enters[0]);
+
+    /* a pad with no pressure buttons is not asked to use them, and a digital one is not even asked whether */
+    plug(&f, 1, MPAD_TYPE_DUALSHOCK, 0, 8, 1, 2);
+    plug(&f, 2, MPAD_TYPE_DIGITAL, 0, 4, 1, 2);
+    plug(&f, 3, MPAD_TYPE_ANALOG, 0, 8, 1, 2);
+    for (e = 0; e < 3; e++) {
+        one(1);
+    }
+    CHECK(f.pressure_asks[1] == 1 && f.pressure_enters[1] == 0 && one(1).mode == MPAD_MODE_ANALOG, "no pressure buttons");
+    CHECK(f.pressure_asks[2] == 0 && f.pressure_asks[3] == 0, "digital and analog pads");
+
+    /* turned off again, and by a new init */
+    CHECK(mpad_use_pressure(&poller, NULL), "off");
+    f.pressure_supported[4] = f.pressure_supported[5] = 1;
+    plug(&f, 4, MPAD_TYPE_DUALSHOCK, 0, 8, 1, 2);
+    one(4);
+    mpad_use_pressure(&poller, &fake_pressure);
+    start(&f, 0);
+    plug(&f, 5, MPAD_TYPE_DUALSHOCK, 0, 8, 1, 2);
+    one(5);
+    CHECK(f.pressure_asks[4] == 0 && f.pressure_asks[5] == 0, "nothing is asked");
+}
+
 static void test_misc(void)
 {
     MpadSample n = mpad_neutral(MPAD_UNREADABLE);
@@ -494,6 +601,7 @@ int main(void)
     test_bad_reads_and_busy();
     test_search_grace();
     test_mode_request();
+    test_pressure();
     test_misc();
     printf("mpad_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
